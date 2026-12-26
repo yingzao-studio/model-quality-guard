@@ -1,0 +1,4 @@
+interface:
+  display_name: "明鉴 · 模型与任务质检"
+  short_description: "核对模型降档线索，复现并解决问题，执行自检、代码审核与回归验证"
+  default_prompt: "请用 $model-quality-guard 核对本次可见的模型证据，解决我的任务并用反例复查结果。"

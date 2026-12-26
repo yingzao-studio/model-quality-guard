@@ -1,0 +1,94 @@
+{
+  "version": "1.0.2",
+  "fixes": [
+    {
+      "change": "区分标准正则表达式和动态代码编译，减少静态检查误警。",
+      "test": "ReviewTests.test_regex_compilation_is_not_code_execution"
+    },
+    {
+      "change": "不允许把常见自动路由或移动别名当作固定目标。",
+      "test": "RouteTests.test_automatic_aliases_cannot_pin_a_model"
+    },
+    {
+      "change": "识别完整 Astra 显示名里的常用不换行连字符。",
+      "test": "RouteTests.test_explicit_unicode_astra"
+    },
+    {
+      "change": "同一请求确认标志必须是真布尔值，拒绝字符串误放行。",
+      "test": "RouteTests.test_string_is_not_a_confirmation"
+    },
+    {
+      "change": "外部调用传入字符串形式的 GPU 需求标志时拒绝判定。",
+      "test": "ProbeTests.test_reject_string_flags"
+    },
+    {
+      "change": "空方法不计入新增测试，更新须保留原有回归项。",
+      "test": "ReviewTests.test_empty_method_is_not_coverage"
+    },
+    {
+      "change": "检查常见文件替换和直接导入敏感符号的操作。",
+      "test": "ReviewTests.test_static_alias_warning"
+    },
+    {
+      "change": "候选更新需要关联新测试，移除既有测试不能通过。",
+      "test": "ReviewTests.test_deleted_test_is_not_an_update"
+    },
+    {
+      "change": "总通过数上升时仍单独标出退化的用例。",
+      "test": "CompareTests.test_higher_score_cannot_hide_regression"
+    },
+    {
+      "change": "服务状态与验收质量均不推断实际型号。",
+      "test": "RecoveryTests.test_incident_and_quality_do_not_imply_route"
+    },
+    {
+      "change": "缺少具体错误类型的 429 先确认原因，不作为限速或降档证据。",
+      "test": "RecoveryTests.test_unclassified_429_requires_details"
+    },
+    {
+      "change": "原任务仍排队或待处理时先保留进度和等待，不重复提交。",
+      "test": "RecoveryTests.test_pending_queue_prevents_duplicate_submission"
+    },
+    {
+      "change": "分开核对本机版本、登录场景的当前最低要求与最新正式版，达标不等于兼容。",
+      "test": "ProbeTests.test_current_minimum_and_release_are_independent"
+    },
+    {
+      "change": "拒绝把示例版本当作官方发布证据。",
+      "test": "ProbeTests.test_illustrative_patch_is_not_a_release"
+    },
+    {
+      "change": "离线时保留历史数值对照，撤销当轮已核实的提示。",
+      "test": "ProbeTests.test_offline_suppresses_freshness_claims"
+    },
+    {
+      "change": "直接调用版本提示函数时拒绝伪布尔确认值。",
+      "test": "ProbeTests.test_helper_requires_real_verification_flags"
+    },
+    {
+      "change": "同轮官方改路由事件只记为单独证据，不能替代最终响应型号。",
+      "test": "RouteTests.test_reroute_event_is_not_a_final_receipt"
+    },
+    {
+      "change": "改回目标且同条报告匹配、没有其他冲突时保留事件并解除暂停。",
+      "test": "RouteTests.test_return_to_target_requires_matching_report"
+    }
+  ],
+  "sha256": {
+    "agents/openai.yaml": "b0d03d163048bd658dbc5d4cbe59fa63f7d74582257ca16c4359ac4ca152bc7e",
+    "references/adapter.md": "038e6a94359a9e43329ad6a1f42c73a4e05bbc3b156ad06563866f1cf4d15c47",
+    "references/core.md": "c4c30fedd5d42707cd5e04f4503dcff96accc5a1366f7048dceca5c72bc9904b",
+    "references/review.md": "53a0bf6c911d6e991840eed2fe33104ea552fffbb3ddcbf0be1b5119aaec68e1",
+    "scripts/compare.py": "d1f5524505991f8007bb252710aa774b5f521306754dd9bf9dc90905e64ba5b1",
+    "scripts/probe.py": "1eb445a4574c76c271328e74ba3a213584807845acc0edf7f5d38754f40311bd",
+    "scripts/recovery.py": "f2c4098af55afac9feba5a9f93ae60ca22df7ef62bf8cfde102c25b336188800",
+    "scripts/route.py": "f7c8a7d12915423d88b7ea120cc55f281f42fc2ad58142b1532de431ee075e80",
+    "scripts/selfcheck.py": "f093e676cc4557e4b57626fc50f374009f1140d3eabc08d0981117f2a3545bbe",
+    "scripts/test_compare.py": "e9e572d9d8868bbf72cb1fc1286a7292f94291d72574d00b397642b20d20b3d1",
+    "scripts/test_probe.py": "91aa72fc1a70ac83e0b2eec17dcfaf300dfa7ea979515a7f6ed2f02af53597d5",
+    "scripts/test_recovery.py": "2410f52e25ecfd6f5f6faf61a0c6ff11338c7658900913c2f9cf3628ba2d6819",
+    "scripts/test_route.py": "9693f76efc9ae9edaac2b847e61e634da94f758fb32acccea6e1cffb288a0517",
+    "scripts/test_selfcheck.py": "00d0fbe9034dda459b1cb0d8f5ef7c20765121e67dd55703a00277d80b1dd0ee",
+    "SKILL.md": "cc0dda2f354b48963dd09236cde2429ba4e5b95450af9b1c12ffa3fea85987db"
+  }
+}
