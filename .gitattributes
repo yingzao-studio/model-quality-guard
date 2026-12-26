@@ -1,1 +1,3 @@
 * text eol=lf
+skills/model-quality-guard/SKILL.md text eol=crlf
+skills/model-quality-guard/agents/openai.yaml text eol=crlf
