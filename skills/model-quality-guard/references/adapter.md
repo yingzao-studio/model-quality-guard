@@ -30,11 +30,11 @@
 
 有具体目标或用户要求核对时，先区分厂商与产品。要查新时才打开 [Codex 模型页](https://learn.chatgpt.com/docs/models)、[API 型号](https://developers.openai.com/api/docs/models) 或对应厂商来源。新发布不代表账号可选。明确的 Astra、Sol、Terra 全名支持大小写、空格和常见连字符归一化。例如 `GPT-6.2-Sol` 与 `6.2 Sol` 都指 `gpt-6.2-sol`。不合并不同系列、快照、后缀、裸版本号、移动别名或未知厂商的大小写差异。只对完整 Astra 主次版本排序。用户明确说“6.3 Astra → 6.2 Astra”时才按同系列判读。
 
-**只给主助手判色。** 先核对主会话和轮次，再核对报告与改派通知各自的执行者。核查 Codex 型号时同时按[聊天用量](#核对聊天用量)补充证据。 只用宿主已授权、直接可见的字段。无目标时正常做任务。无法关联到本条的自述、转述、历史截图、模型列表、推理强度、速度、子代理或其他会话均不作逐条证据。对未核来源只做模拟，不把脚本输出说成实测。
+**只给主助手判色。** 先核对主会话和轮次，再核对报告与改派通知各自的执行者。只查改派时执行[逐轮核查](#逐轮核查改派)，需要用量才按[聊天用量](#核对聊天用量)补充证据。 只用宿主已授权、直接可见的字段。无目标时正常做任务。无法关联到本条的自述、转述、历史截图、模型列表、推理强度、速度、子代理或其他会话均不作逐条证据。对未核来源只做模拟，不把脚本输出说成实测。
 
 1. 核对目标与当前选择。只有主会话的默认值、选择和限制可用于主判定。默认值传 `--configured`，本会话明确所选传 `--selected`，后者优先。没有选择记录时不从默认值补填。CLI 与桌面会话分开判断。
 2. 查同一条已完成的 [Responses API 响应](https://developers.openai.com/api/reference/resources/responses/methods/retrieve) 的 `model`，或产品直接展示且语义明确的逐条报告。仅来源和关联都核实后传 `--reported ID --source response --same-request`，逐条产品标记用 `--source message`。模型自述不能传为 message。
-3. [App Server 官方通知](https://learn.chatgpt.com/docs/app-server) 必须是 `model/rerouted` 且 `threadId` 与 `turnId` 同时匹配。核对起止型号和可见原因后才传 `--rerouted-from FROM --rerouted-to TO --same-turn`。事件不等于最终响应。核对多次通知的顺序，只有最后明确转回目标、同条报告匹配且无其他冲突才能解除。顺序不明、目标确实受限或存在未解决冲突用 `--blocked`。单纯慢、429 或质量差交给故障恢复，不作改派证据。
+3. [App Server 官方通知](https://learn.chatgpt.com/docs/app-server) 必须是 `model/rerouted` 且 `threadId` 与 `turnId` 同时匹配。核对起止型号和可见原因后才传 `--rerouted-from FROM --rerouted-to TO --same-turn`。事件不等于最终响应。同轮可能只收到第一次通知。禁止从最后一条推断恢复。目标确实受限或存在未解决冲突时用 `--blocked`。单纯慢、429 或质量差交给故障恢复，不作改派证据。
 
 |优先级与状态|触发依据|动作|
 |---|---|---|
@@ -65,6 +65,34 @@
 ```
 
 此例有冲突，预期黄色。已完成且 ID 匹配的响应才参与报告判断。错轮或其他响应按 `ignored` 排除，相等比较无法辨别来源冒充或伪造。本节的元数据比对不保存或回显临时关联标识，不联网或订阅事件。没有可靠来源时明确说实际路由无法验证。
+
+## 逐轮核查改派
+
+只在用户要求核查改派时启动。限定到当前主聊天，跳过账户与用量查询。不打开子线程、批量视图或其他聊天。不订阅新会话，不调用恢复、发送、重放或测试请求，不更改日志、登录或权限。
+
+1. **核对范围。** 从宿主独立取得当前主线程和各主轮次的标识，先核实归属。主助手与子代理可[共享 sessionId](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/app-server-protocol/schema/typescript/v2/Thread.ts#L14-L26)，不可拿它、模型名、顺序或标题代替主线程 ID。当前轮必须单独确认，不能默认最新一项。无绑定就跳过。
+2. **只看官方字段。** 优先用宿主已授权、已限定本聊天的 [App Server 通知](https://learn.chatgpt.com/docs/app-server)。若仅有宿主 `read_thread`，指定当前 ID，关闭工具输出和正文预览。按需分页核对可见轮次和结构化字段，逐页确认主线程及轮次归属。漏页、截断、重复游标或中断要标明，不能以文字搜索、工具调用、子代理活动或历史型号补证。只在内存保留最少数据，禁止输出真实 ID、原因、标题或原始事件。
+3. **逐轮区分覆盖范围。** 在宿主已经能够接收通知时，按每次调用或宿主轮次结束处理，按顺序收集本轮绑定的 `model/rerouted`。有已核实的主助手通知即 `observed`，只说明该轮观察到改派。只有宿主能确认从轮首到轮末完整接收、未退订、未断线且无归属疑点，才传 `live_complete`，没看到通知记 `not_observed`。只有历史传 `history`，当前未结束或有缺口传 `partial`，无来源传 `unavailable`，此时事件列表必须为空。这三类缺少有效事件时一律 `unverifiable`。任何状态都不能保证没有发生其他改派。
+4. **核查后行动。** 同轮同向型号对合并展示，多个不同型号对并存时保留疑点，不取最后一项推断恢复。只让明确指定的当前轮影响当前判色。存在未解决的本轮主助手通知时为黄色，另行核实同条响应。历史轮次的通知不阻断当前工作。蓝色照常工作，缺少证据只说明一次。不要把“不可核实”汇总成“改派零次”。
+
+### 接入
+
+在可信宿主内把每个标识换为本次临时别名，保持真实对应关系。将预先确认的主线程和轮次放入外层对象，禁止从待核通知反推期待值。宿主按实际执行者另加 `actor`，取 `main / subagent / unknown`，缺失按归属不明处理。只交给脚本符合约定的最小投影，禁止传原始日志、聊天内容、真实标识或账号。脚本无法认证外部输入，也不能自行获得通知。
+
+调用 `assess(target, selected=selection, turn_snapshot=batch)`，或用标准输入交给 `python -I -B scripts/route.py --target "6.3 Astra" --selected gpt-6.3-astra --turns-stdin`。此处的选择是示例，按实测替换。自动启用单聊天限制，不混用用量、手工报告、改派标志或其他输入。UTF-8 上限 65536 字节，每批 1 至 128 轮，每轮最多 32 条通知。超限时先在宿主拆批，标明覆盖缺口，禁止静默截断。历史批次的 `currentTurnId` 传 null。下面的合成样例只有历史无通知和未结束的当前轮，均应输出 `unverifiable`。
+
+```json
+{"threadId":"T","currentTurnId":"B","turns":[
+  {"turnId":"A","coverage":"history","events":[]},
+  {"turnId":"B","coverage":"partial","events":[]}
+]}
+```
+
+事件对象包含 `actor`、`method` 和 `params`。后者的字段为 `threadId / turnId / fromModel / toModel / reason`，参见[官方五字段样例](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/app-server/src/outgoing_message.rs#L1253-L1277)。`reason` 只检验格式，不回显或解释。单条旧入口仍兼容独立确认过主助手的四字段投影。两种格式都只接受明确且不同的受支持型号，未知格式不据以判定。新接入使用五字段。输出 `turn_audit.turns` 按输入顺序从 1 编号，列出覆盖、状态、型号对及各类排除计数。子代理、未知执行者、关联失败和格式异常分别记录为 `subagent / unattributed / unbound / invalid`。计数指输入记录，不能等同于真实请求数。
+
+### 为什么有时无法核实
+
+[0.169.0](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/rollout/src/policy.rs#L161-L227) 和 [0.180.0](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/rollout/src/policy.rs#L189-L256) 均将这种事件列为非持久化通知。只读历史无法还原漏掉的通知。`thread/read` 不会订阅。宿主也可选择不接收此类通知。两版还可能[抑制同轮后续通知](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/core/src/session/turn.rs#L3823-L3835)。[生成逻辑](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/core/src/session/mod.rs#L4729-L4766)按请求型号与服务报告型号比较，原因字段在该路径中为固定枚举。不得由此推断账号情况、容量限制、最终路由或改派总次数。无授权事件源时直接报告缺口，技能不在后台持续监听。
 
 ## 核对聊天用量
 

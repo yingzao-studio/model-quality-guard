@@ -1,5 +1,5 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "fixes": [
     {
       "change": "区分标准正则表达式和动态代码编译，减少静态检查误警。",
@@ -312,25 +312,53 @@
     {
       "change": "只核对本聊天时保留主助手同条证据，排除子代理及归属不明的报告。",
       "test": "CurrentChatOnlyTests.test_single_chat_per_response_evidence"
+    },
+    {
+      "change": "校验官方五字段通知，缺少执行者时不归主助手，不输出原因。",
+      "test": "TurnAuditTests.test_official_reason_is_accepted_but_never_disclosed"
+    },
+    {
+      "change": "区分历史缺口、未完整监听和完整接收期间未观察到通知。",
+      "test": "TurnAuditTests.test_history_and_partial_never_assert_no_reroute"
+    },
+    {
+      "change": "必须同时匹配主聊天、对应轮次和主助手。",
+      "test": "TurnAuditTests.test_binding_and_actor_before_grading"
+    },
+    {
+      "change": "历史通知不参与当前判色，当前轮须独立指定。",
+      "test": "TurnAuditTests.test_prior_turn_does_not_change_current_grade"
+    },
+    {
+      "change": "合并相同型号对，保留冲突，不把最后一个通知解释成最终型号。",
+      "test": "TurnAuditTests.test_same_pair_coalesces_different_pairs_do_not_cancel"
+    },
+    {
+      "change": "四字段旧投影同样拒绝非型号字符串和等价型号。",
+      "test": "TurnAuditTests.test_legacy_rejects_unsafe_or_equivalent_models"
+    },
+    {
+      "change": "拒绝无来源却含事件的输入，校验执行者和覆盖状态类型。",
+      "test": "TurnAuditTests.test_reject_inconsistent_coverage_and_non_string_actor"
     }
   ],
   "sha256": {
     "agents/openai.yaml": "6f5efc4b061a714fc14f35b31d982ff62a2e2aa87971ff8099becd3dfb75e27d",
-    "references/adapter.md": "e455c68af124d3a4d045e99cf43d381243a02ba6dcfa822e13e0d64a0828e815",
-    "references/core.md": "e62f94e2641e8aa3e7ba499501f472b0b7dd3d3210c6886fea61cb6a86737000",
+    "references/adapter.md": "eee8766f56b08c0a50958eb1c5915e71e819e2971c25d29f41503e324f204995",
+    "references/core.md": "bf4f5ab228b2715e40abc33f48f18e37c95206a0aae307181aa31e395e5c6983",
     "references/review.md": "72cb201b77af27b411d06fb5c60e497d6786986e674d4ad67775fdd8fe0174d4",
     "scripts/compare.py": "d1f5524505991f8007bb252710aa774b5f521306754dd9bf9dc90905e64ba5b1",
     "scripts/probe.py": "9f03d14c7e619c6d71b2753803454843458e863c730235e6e46870c855c4290b",
     "scripts/recovery.py": "f2c4098af55afac9feba5a9f93ae60ca22df7ef62bf8cfde102c25b336188800",
-    "scripts/route.py": "17670fcf88b761cf49b06ea725a69d851ab2b796a86016982e137dcc319c0bb9",
+    "scripts/route.py": "96be70685f83ce2225921ae0996bd15f9e7ea51ead9c79b5792091507448aaee",
     "scripts/selfcheck.py": "fbd6e40f488b20dd64d6105dd723c320642cdb571acebba39be1dccaa94e737b",
     "scripts/test_compare.py": "e9e572d9d8868bbf72cb1fc1286a7292f94291d72574d00b397642b20d20b3d1",
     "scripts/test_probe.py": "8e743bcfb4e91840ebdc8137d214a41eefa3d54522c6ab72a68907155c9ce6bc",
     "scripts/test_recovery.py": "2410f52e25ecfd6f5f6faf61a0c6ff11338c7658900913c2f9cf3628ba2d6819",
-    "scripts/test_route.py": "ed3ab79d690443f3504640ed0436e488fd38bb54b9856454c052a61b5c095104",
+    "scripts/test_route.py": "ef942cc936d7992a599d8979ce52148217da7d450ed6bd1edac017eb3a719488",
     "scripts/test_selfcheck.py": "9dc37ea0049058847ef66f261a06a2cc9a1002579a723a0d2bc860ba1036486b",
-    "SKILL.md": "c5d1e26e6003926dba6cc39311eb16a9cc2347564ee18f10e2cc846ed9eed9d6",
-    "scripts/current_usage.py": "a8d237c9a699f7f607e762fe62168ea0c22054dc24d335702533a5a943a0e785",
+    "SKILL.md": "d08ce45c255863782acc98dc8f2c7adf0d4cba013e2fc681fb01bafd6a6e09a1",
+    "scripts/current_usage.py": "edbbcacc44b5d49cce0834aaa5c5f37ee4a6ea06f91e75899db2f6778c0bb875",
     "scripts/test_current_usage.py": "d03f5fd9af82c293bff1df5f9a16c8446deca29ec25f7b9bbad1ca21162575c9"
   }
 }

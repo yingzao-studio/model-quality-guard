@@ -24,7 +24,7 @@ def projected_actor(record):
     if not isinstance(record, dict):
         raise ValueError("expected a metadata object")
     actor = record.get("actor", "main")
-    if actor not in ACTORS:
+    if type(actor) is not str or actor not in ACTORS:
         raise ValueError("invalid evidence actor")
     return actor, {key: value for key, value in record.items() if key != "actor"}
 
@@ -167,6 +167,87 @@ def identifier(value):
     return value
 
 
+def match_notification(raw, thread, turn, *, legacy=False):
+    """Only a trusted host can attribute the actor. Never emit reasons or IDs."""
+    actor, event = projected_actor(raw)
+    fields(event, ("method", "params"))
+    if type(event["method"]) is not str or event["method"] != "model/rerouted":
+        raise ValueError("expected model/rerouted")
+    params = event["params"]
+    required = {"threadId", "turnId", "fromModel", "toModel"}
+    if not legacy or (isinstance(params, dict) and "reason" in params):
+        required.add("reason")
+        fields(params, required)
+        reason = params["reason"]
+        if not isinstance(reason, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,79}", reason):
+            raise ValueError("invalid notification reason")
+        if "actor" not in raw:
+            actor = "unknown"
+    else:
+        # Four-field legacy projections required an independently confirmed main turn.
+        fields(params, required)
+    actual = identifier(params["threadId"]), identifier(params["turnId"])
+    if actor != "main":
+        return actor, None
+    if actual != (thread, turn):
+        return "unbound", None
+    origin, destination = label(params["fromModel"]), label(params["toModel"])
+    if (origin.lower() == destination.lower() or
+            any(not USAGE_MODEL.fullmatch(m) or not specific(m) for m in (origin, destination))):
+        raise ValueError("invalid reroute model pair")
+    return "main", (origin, destination)
+
+
+def audit_turns(snapshot):
+    """Audit a bounded host projection. Do not infer coverage from a lack of events."""
+    fields(snapshot, ("threadId", "currentTurnId", "turns"))
+    thread = identifier(snapshot["threadId"])
+    current = snapshot["currentTurnId"]
+    if current is not None:
+        identifier(current)
+    turns = snapshot["turns"]
+    if not isinstance(turns, list) or not 1 <= len(turns) <= 128:
+        raise ValueError("expected 1 to 128 turns")
+    seen, rows, active = set(), [], None
+    for index, row in enumerate(turns, 1):
+        fields(row, ("turnId", "coverage", "events"))
+        turn = identifier(row["turnId"])
+        coverage, events = row["coverage"], row["events"]
+        if (turn in seen or type(coverage) is not str or
+                coverage not in ("history", "partial", "unavailable", "live_complete")):
+            raise ValueError("duplicate turn or invalid coverage")
+        seen.add(turn)
+        if not isinstance(events, list) or len(events) > 32:
+            raise ValueError("expected up to 32 notifications per turn")
+        if coverage == "unavailable" and events:
+            raise ValueError("unavailable source cannot contain notifications")
+        counts = dict(subagent=0, unattributed=0, unbound=0, invalid=0)
+        pairs = []
+        for raw in events:
+            try:
+                actor, pair = match_notification(raw, thread, turn)
+            except ValueError:
+                counts["invalid"] += 1
+                continue
+            if pair is None:
+                counts["unattributed" if actor == "unknown" else actor] += 1
+            elif pair not in pairs:
+                pairs.append(pair)
+        status = "unverifiable"
+        if pairs:
+            status = "observed"
+        elif coverage == "live_complete" and not any(
+                counts[k] for k in ("invalid", "unbound", "unattributed")):
+            status = "not_observed"
+        rows.append(dict(index=index, coverage=coverage, status=status,
+                         pairs=[{"from": a, "to": b} for a, b in pairs], **counts))
+        if turn == current:
+            active = index
+    if current is not None and active is None:
+        raise ValueError("current turn missing from projection")
+    return {"current_index": active, "turns": rows}
+
+
 def correlate(snapshot):
     """Check a minimal projection in memory. Matching IDs cannot authenticate its origin."""
     if not isinstance(snapshot, dict):
@@ -198,19 +279,12 @@ def correlate(snapshot):
         else:
             model = label(record["model"])
     if "reroute" in parts:
-        reroute_actor, event = projected_actor(snapshot["reroute"])
-        fields(event, ("method", "params"))
-        if event["method"] != "model/rerouted":
-            raise ValueError("expected model/rerouted")
-        params = event["params"]
-        fields(params, ("threadId", "turnId", "fromModel", "toModel"))
-        thread, turn = identifier(params["threadId"]), identifier(params["turnId"])
-        if reroute_actor != "main":
-            ignored.append("reroute_" + reroute_actor)
-        elif thread != expected["threadId"] or turn != expected["turnId"]:
-            ignored.append("other_thread_or_turn")
+        actor, pair = match_notification(snapshot["reroute"], expected["threadId"],
+                                         expected["turnId"], legacy=True)
+        if pair:
+            origin, destination = pair
         else:
-            origin, destination = label(params["fromModel"]), label(params["toModel"])
+            ignored.append("other_thread_or_turn" if actor == "unbound" else "reroute_" + actor)
     return model, origin, destination, ignored
 
 
@@ -220,9 +294,9 @@ def unique_fields(pairs):
     return dict(pairs)
 
 
-def parse_evidence(raw: bytes) -> dict:
-    if len(raw) > 8192:
-        raise ValueError("evidence exceeds 8192 bytes")
+def parse_evidence(raw: bytes, *, limit=8192) -> dict:
+    if len(raw) > limit:
+        raise ValueError(f"evidence exceeds {limit} bytes")
     try:
         obj = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_fields)
     except (ValueError, RecursionError):
@@ -232,9 +306,9 @@ def parse_evidence(raw: bytes) -> dict:
     return obj
 
 
-def decide(report, seen, choice, planned, event, blocked, strict):
+def decide(report, seen, choice, planned, event, blocked, strict, multiple=False):
     """Return evidence colour, action and concise alerts independently of actual routing."""
-    reasons = []
+    reasons = ["multiple_reroute_pairs"] if multiple else []
     mismatch = report not in ("unknown", "match")
     if mismatch:
         reasons.append("report_mismatch" if specific(seen) else "ambiguous_report")
@@ -271,7 +345,8 @@ def assess(target: str, *, configured: str | None = None,
            reroute_actor: str | None = None, check_usage: bool = False,
            usage_reader=None, usage_prompted: bool = False,
            top_chats_reader=None, expected_chat: str | None = None,
-           current_chat_only: bool = False, reader_scope: str | None = None) -> tuple[int, dict]:
+           current_chat_only: bool = False, reader_scope: str | None = None,
+           turn_snapshot: dict | None = None) -> tuple[int, dict]:
     flags = (same_request, strict, blocked, same_turn, check_usage, usage_prompted, current_chat_only)
     if not all(isinstance(flag, bool) for flag in flags):
         raise ValueError("confirmation flags must be boolean")
@@ -279,6 +354,23 @@ def assess(target: str, *, configured: str | None = None,
     if not specific(goal):
         raise ValueError("a target must identify a specific model, including its family")
     ignored = []
+    audit, multiple = None, False
+    if turn_snapshot is not None:
+        if (any(v is not None for v in (evidence, reported, report_actor, rerouted_from,
+                                        rerouted_to, reroute_actor, usage_reader, top_chats_reader,
+                                        expected_chat, reader_scope))
+                or same_request or same_turn or check_usage or source != "untrusted"):
+            raise ValueError("do not mix turn audit with manual evidence or usage readers")
+        audit = audit_turns(turn_snapshot)
+        current_chat_only = True
+        usage_prompted = True  # A turn audit must not prompt for unrelated usage.
+        index = audit["current_index"]
+        if index is not None:
+            pairs = audit["turns"][index - 1]["pairs"]
+            if len(pairs) == 1:
+                rerouted_from, rerouted_to = pairs[0]["from"], pairs[0]["to"]
+                same_turn = True
+            multiple = len(pairs) > 1
     if evidence is not None:
         if (any(v is not None for v in (reported, rerouted_from, rerouted_to, report_actor, reroute_actor))
                 or same_request or same_turn or source != "untrusted"):
@@ -315,7 +407,7 @@ def assess(target: str, *, configured: str | None = None,
     if rerouted_from is not None and not same_turn:
         ignored.append("unbound_reroute")
     code, colour, action, reasons, alert = decide(
-        report, seen, choice, planned, event, blocked, strict)
+        report, seen, choice, planned, event, blocked, strict, multiple)
     # Compute the main decision before consulting any aggregate. No feedback path.
     usage = None
     if current_chat_only or (check_usage and reader_scope is not None):
@@ -330,15 +422,16 @@ def assess(target: str, *, configured: str | None = None,
         else:
             usage = read_usage(usage_reader, usage_prompted)
     return code, {
+        **({"turn_audit": audit} if audit is not None else {}),
         "usage_check": usage, "subject": "main",
         "evidence_status": colour, "reasons": reasons, "alert": alert, "ignored": ignored,
-        "evidence_mode": "projected_metadata" if evidence is not None else "supplied_labels",
+        "evidence_mode": "projected_metadata" if evidence is not None or audit else "supplied_labels",
         "target": goal, "configured": config, "selected": choice,
         "configured_relation": relation(goal, config), "plan_relation": planned,
         "reported": seen, "source": source, "same_request": same_request,
         "report_relation": report, "blocked": blocked, "strict": strict,
         "action": action, "reroute": event, "backend_route": "unverified",
-        "scope": "caller_supplied_metadata_only" if evidence is not None else "caller_supplied_labels_only",
+        "scope": "caller_supplied_metadata_only" if evidence is not None or audit else "caller_supplied_labels_only",
     }
 
 
@@ -439,6 +532,8 @@ def main() -> int:
     parser.add_argument("--prior-null", action="store_true",
                         help="skip a repeated estimate after a null for this chat and context")
     input_mode = parser.add_mutually_exclusive_group()
+    input_mode.add_argument("--turns-stdin", action="store_true",
+                            help="audit current-chat notification projections from stdin, up to 65536 bytes")
     input_mode.add_argument("--evidence-stdin", action="store_true",
                             help="read projected per-response evidence from stdin, up to 8192 bytes")
     input_mode.add_argument("--usage-stdin", action="store_true",
@@ -459,6 +554,8 @@ def main() -> int:
         args["check_usage"] = True
         args["usage_reader"] = lambda: parse_evidence(sys.stdin.buffer.read(8193))
     try:
+        if args.pop("turns_stdin"):
+            args["turn_snapshot"] = parse_evidence(sys.stdin.buffer.read(65537), limit=65536)
         if args.pop("evidence_stdin"):
             args["evidence"] = parse_evidence(sys.stdin.buffer.read(8193))
         code, result = assess(**args)

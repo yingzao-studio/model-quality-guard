@@ -1,6 +1,7 @@
 """Synthetic labels only. These tests do not exercise a live service."""
 import json
 import unittest
+from unittest import mock
 
 from route import assess, parse_evidence
 
@@ -402,3 +403,123 @@ class RouteTests(unittest.TestCase):
         self.assertNotIn("irrelevant data", json.dumps(data))
         evidence["response"].update(actor="main", model="6.2 Astra")
         self.assertEqual(assess("6.3 Astra", evidence=evidence)[1]["evidence_status"], "red")
+
+
+class TurnAuditTests(unittest.TestCase):
+    def event(self, actor="main", **changes):
+        params = dict(threadId="ctx", turnId="now", fromModel="gpt-6.3-astra",
+                      toModel="gpt-6.2-astra", reason="futureReason")
+        params.update(changes)
+        return dict(method="model/rerouted", actor=actor, params=params)
+
+    def check(self, events, coverage="partial", **options):
+        row = dict(turnId="now", coverage=coverage, events=events)
+        batch = dict(threadId="ctx", currentTurnId="now", turns=[row])
+        return assess("6.3 Astra", selected="6.3 Astra", turn_snapshot=batch, **options)
+
+    def test_official_reason_is_accepted_but_never_disclosed(self):
+        sample = self.event(reason="highRiskCyberActivity")
+        evidence = dict(expected=dict(threadId="ctx", turnId="now"), reroute=sample)
+        code, data = assess("6.3 Astra", selected="6.3 Astra", evidence=evidence)
+        self.assertEqual((code, data["evidence_status"]), (4, "yellow"))
+        self.assertNotIn("highRiskCyberActivity", json.dumps(data))
+        del sample["actor"]
+        code, data = assess("6.3 Astra", selected="6.3 Astra", evidence=evidence)
+        self.assertEqual((code, data["reroute"]), (0, None))
+        self.assertIn("reroute_unknown", data["ignored"])
+
+    def test_history_and_partial_never_assert_no_reroute(self):
+        for coverage in ("history", "partial", "unavailable", "live_complete"):
+            code, data = self.check([], coverage)
+            status = "not_observed" if coverage == "live_complete" else "unverifiable"
+            self.assertEqual(data["turn_audit"]["turns"][0]["status"], status)
+            self.assertEqual((code, data["evidence_status"], data["backend_route"]), (0, "blue", "unverified"))
+            self.assertEqual(data["usage_check"]["policy"], "current_chat_only")
+            self.assertFalse(data["usage_check"]["top_chats_attempted"])
+        self.assertEqual(self.check([], strict=True)[0], 3)
+
+    def test_binding_and_actor_before_grading(self):
+        unknown = self.event()
+        del unknown["actor"]
+        items = [self.event("subagent"), self.event("unknown"), unknown,
+                 self.event(threadId="other"), self.event(turnId="other")]
+        code, data = self.check(items, "live_complete")
+        row = data["turn_audit"]["turns"][0]
+        self.assertEqual((row["subagent"], row["unattributed"], row["unbound"]), (1, 2, 2))
+        self.assertEqual((code, row["status"], data["reroute"]), (0, "unverifiable", None))
+        self.assertNotIn("6.2", json.dumps(data))
+
+    def test_same_pair_coalesces_different_pairs_do_not_cancel(self):
+        first = self.event()
+        back = self.event(fromModel="6.2 Astra", toModel="6.3 Astra")
+        for events in ([first, first], [first, back], [back, first]):
+            code, data = self.check(events)
+            row = data["turn_audit"]["turns"][0]
+            self.assertEqual((code, row["status"], data["evidence_status"]), (4, "observed", "yellow"))
+            self.assertEqual(len(row["pairs"]), 1 if events[0] == events[1] else 2)
+            self.assertEqual(data["report_relation"], "unknown")
+            self.assertNotIn("futureReason", json.dumps(data))
+
+    def test_prior_turn_does_not_change_current_grade(self):
+        past = dict(turnId="past", coverage="partial", events=[self.event(turnId="past")])
+        now = dict(turnId="now", coverage="history", events=[])
+        for active in ("now", None):
+            batch = dict(threadId="ctx", currentTurnId=active, turns=[now, past])
+            code, data = assess("6.3 Astra", selected="6.3 Astra", turn_snapshot=batch)
+            self.assertEqual((code, data["evidence_status"], data["reroute"]), (0, "blue", None))
+            self.assertEqual([r["status"] for r in data["turn_audit"]["turns"]], ["unverifiable", "observed"])
+            self.assertNotIn("past", json.dumps(data["turn_audit"]))
+
+    def test_malformed_events_do_not_hide_valid_ones(self):
+        bad = [None, self.event(reason=""), self.event(toModel="GPT-6.3-Astra"),
+               self.event(email="private"), self.event(toModel="auto"), self.event(reason=123),
+               dict(self.event(), method="model/verification"), self.event(fromModel="private@example.org")]
+        missing = self.event()
+        del missing["params"]["reason"]
+        bad.append(missing)
+        for extra in ([], [self.event()]):
+            code, data = self.check(bad + extra, "live_complete")
+            row = data["turn_audit"]["turns"][0]
+            self.assertEqual(row["invalid"], len(bad))
+            self.assertEqual(row["status"], "observed" if extra else "unverifiable")
+            self.assertEqual(code, 4 if extra else 0)
+            self.assertNotIn("private", json.dumps(data))
+
+    def test_reject_ambiguous_or_oversized_turns(self):
+        row = dict(turnId="now", coverage="history", events=[])
+        base = dict(threadId="ctx", currentTurnId="now", turns=[row])
+        for batch in (dict(base, currentTurnId="missing"), dict(base, turns=[row, row]),
+                      dict(base, turns=[]), dict(base, threadId=""), dict(base, extra="private"),
+                      dict(base, turns=[dict(row, coverage="complete")]),
+                      dict(base, turns=[dict(row, events=[self.event()] * 33)]),
+                      dict(base, turns=[dict(row, turnId=str(n)) for n in range(129)])):
+            with self.assertRaises(ValueError):
+                assess("6.3 Astra", turn_snapshot=batch)
+        for opts in (dict(reported="6.3 Astra"), dict(rerouted_to="6.2 Astra"),
+                     dict(check_usage=True), dict(usage_reader=lambda: None), dict(evidence={})):
+            with self.assertRaises(ValueError):
+                assess("6.3 Astra", turn_snapshot=base, **opts)
+
+    def test_legacy_rejects_unsafe_or_equivalent_models(self):
+        for value in ("private@example.org", "GPT-6.3-Astra", "gpt-6.3-latest"):
+            item = self.event(toModel=value)
+            del item["params"]["reason"]
+            evidence = dict(expected=dict(threadId="ctx", turnId="now"), reroute=item)
+            with self.assertRaises(ValueError):
+                assess("6.3 Astra", selected="6.3 Astra", evidence=evidence)
+
+    def test_reject_inconsistent_coverage_and_non_string_actor(self):
+        for coverage in ("unavailable", mock.ANY):
+            with self.assertRaises(ValueError):
+                self.check([self.event()], coverage)
+        code, data = self.check([self.event(mock.ANY)], "live_complete")
+        row = data["turn_audit"]["turns"][0]
+        self.assertEqual((code, row["status"], row["invalid"]), (0, "unverifiable", 1))
+        self.assertIsNone(data["reroute"])
+
+    def test_bounded_turn_input_rejects_duplicate_keys_and_overflow(self):
+        valid = b'{"turns":[]}'
+        self.assertEqual(parse_evidence(valid.ljust(65536), limit=65536), {"turns": []})
+        for raw in (valid.ljust(65537), b'{"turns":[],"turns":[]}'):
+            with self.assertRaises(ValueError):
+                parse_evidence(raw, limit=65536)
