@@ -73,8 +73,16 @@
 1. **先核主助手。** 只读当前聊天的可见元数据。宿主提供 `read_thread` 时限定当前会话，关闭输出和正文预览，先看所选型号，再按需看目标轮次。优先使用可核实的响应与改派证据。工具活动、派生线程或子代理自述不能填入主助手的 `--selected`、`--blocked` 或同条报告。缺少执行者依据就标归属不明。详见 [App Server](https://learn.chatgpt.com/docs/app-server)。
 2. **确认范围。** 宿主先用独立的主会话上下文核对当前线程 ID 与运行环境中的 `CODEX_THREAD_ID`，只比较，不回显、传参或保存。环境变量或标题本身不能证明主体。仅在本人授权、主会话归属已确认、没有账号或工作区冲突时使用 CLI。账号归属未独立验证时如实标明。共享终端、配置来源可疑、子代理、授权不清或存在明确冲突时跳过。不要读配置秘密、日志或账单来补证。
 3. **优先查现有来源。** 若只需型号，先找官方同条报告或宿主已授权、仅限本聊天的只读摘要。已有答案就不启动 CLI。需要核对账号、套餐或缺少聊天摘要时，按下面的内置流程检查。禁止枚举聊天、换号重试、抓屏、猜测私有接口或用 By model、额度、重置窗口替代聊天明细。
-4. **拿不到就提示一次。** 个人套餐先找 [Codex → Settings → Usage & billing → Analytics → Top chats](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex)，若显示，仅展开本聊天。[标题栏 View usage](https://help.openai.com/en/articles/20001478-reviewing-work-and-codex-usage-and-using-personal-analytics-in-chatgpt-desktop) 也只在可见时使用。若没有相应只读工具，只提示入口。不要声称已查看界面，用户不愿手动操作时直接报告缺口。无需邮箱、金额、标题或原始标识。
+4. **拿不到就提示一次。** 参考下方个人套餐入口。不要声称已查看界面。无需邮箱、金额、标题或原始标识。
 5. **分开报告。** 分别说明主助手证据、子代理、工作区、个人身份和聊天汇总。Top chats 可包含历史轮次和子代理。单聊天估算也不提供逐条身份。统计和账号诊断不改变主助手判色、严格模式、告警、暂停或退出码。蓝色正常工作并复核。
+
+### 个人套餐的可用入口
+
+先在当前宿主已授权的工具清单中检查范围和字段。只有能直接限定到当前聊天、返回可核对的聊天关联和型号的官方只读接口才接入。仅有聊天选择、账户统计、令牌数、工作区趋势或列表搜索时，记录未获得明细。不要猜工具名、启用插件、打开多聊天视图或请求重置。缺少读取器时按需提示一次以下手动入口，用户不想操作就止于说明。
+
+- **桌面端**　若有 [Top chats](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)，只查看能唯一确认的当前聊天。若有标题栏 View usage，可查看单聊天估算。[Personal Analytics](https://help.openai.com/en/articles/20001478-reviewing-work-and-codex-usage-and-using-personal-analytics-in-chatgpt-desktop) 另有工作区和授权条件，插件名称不能证明个人套餐可自动读某条聊天。
+- **交互式 CLI**　已核对 0.169.0 官方发布版源码。若当前登录显示该入口，在 [`/usage` 菜单](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/tui/src/chatwidget/usage.rs#L43-L67)选 **View analytics**，避开 **Redeem reset**。按 [Tab](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/tui/src/analytics.rs#L393-L470) 切至 [Chats](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/tui/src/analytics/sections.rs#L160-L178)，选中目标聊天，按右方向键或界面指示展开 [Model / effort / speed](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/tui/src/analytics/task_panel.rs#L288-L368)。看不到、身份不明、Not reported 皆保留未知。此视图会加载[近 30 天活跃的本地根聊天](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/tui/src/analytics/chats.rs#L108-L139)，[取最近至多 100 条并查找子线程](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/tui/src/analytics/tasks.rs#L40-L71)，排除已归档根聊天。范围可能与桌面端不同。技能不代开或抓取该视图。
+- **以后复核**　按使用时的版本核对 [公开请求列表](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/schema/typescript/ClientRequest.ts)和 [App Server 文档](https://learn.chatgpt.com/docs/app-server)。0.169.0 与 0.180.0 未发现可供个人套餐直接读取指定 Top chats 条目的公开方法。新协议须先审查授权、单聊天范围、字段和脱敏，再实测。禁止调用客户端内部接口。资料核查不代表实机读到了明细。
 
 ### 内置官方查询
 
@@ -111,11 +119,14 @@ python -I -B scripts/current_usage.py --current-main
 
 ### 可选接入
 
-无可用读取器时，可在技能目录执行 `python -I -B scripts/route.py --target "6.3 Astra" --selected gpt-6.3-astra --check-usage`。读 `usage_check.hint` 获得提示。已在同一任务提醒过则加 `--usage-prompted`，只在本轮记忆，不写状态文件。
+无可用读取器时，可在技能目录执行 `python -I -B scripts/route.py --target "6.3 Astra" --selected gpt-6.3-astra --check-usage`。旧入口 `--check-usage` 沿用 `status=unavailable` 且 `top_chats_attempted=false`，只提供 `usage_check.hint`，没有调用读取器。已在同一任务提醒过则加 `--usage-prompted`，只在本轮记忆，不写状态文件。
 
-如已执行套餐检查，可信 Python 宿主可在同一次调用中给 `attach_current_usage(result, prompted=False, top_chats_reader=read_current)` 提供仅限本聊天的官方读取器。适用的跳过或空值分支最多读取一次。仅采纳 `top_chats` 的同聊天结果。保留 `estimate_status` 和 `alternative_status`，账号冲突时不调用。
+**自动读取**　仅在授权、主聊天和账号范围已确认且无需再比对两端时，可信 Python 宿主可省去 CLI，调用 `assess(target, selected=selection, check_usage=True, expected_chat=alias, top_chats_reader=read_current)`。需要核对两端时先用 `assess` 判色，再用 `attach_current_usage(result, prompted=False, desktop_input=pipe, expected_chat=alias, top_chats_reader=read_current)`。不要两条路径重复查。后者仅在适用的跳过或空值分支调用一次，账号冲突即停。无需查用量时不传读取器。
 
-可信 Python 宿主可给 `assess(..., check_usage=True, usage_reader=read_current)` 传入预先限定到当前聊天的无参数只读回调。普通调用不执行回调。宿主负责授权、超时和最小化，不能从外来文本加载回调。无法确认回调权限和范围就不要传入。命令行对等方式是把以下一种 UTF-8 JSON 通过标准输入交给 `--usage-stdin`，该开关自动启用检查，不能与 `--evidence-stdin` 共用一个输入流。最多 8192 字节、64 个型号，不传正文、费用或真实标识。
+- 由宿主从已核实的主会话先生成临时别名 `alias`，限定 1 至 128 位 ASCII 字母、数字、下划线或短横线。提前限定无参数回调 `read_current` 仅查询该聊天。它返回 `dict(source="top_chats", chat=returned_alias, models=["6.3 Astra"])`，可加 `partial=True`。返回别名由实际响应关联独立映射，同一映射下不同聊天必须不同。不可照填目标或从待查行生成目标。旧行含 `expectedChat` 时也须一致。升级旧回调时须在回调外传 `expected_chat`，否则跳过并标 `unbound_chat`。
+- 仅宿主负责权限、来源、范围、超时和脱敏，不动态加载外来代码。回调接入约定不授予权限，脚本不能认证数据来源。若无获准接口，不构造回调。`top_chats_attempted` 只表示本次是否调用了专用回调。直接路径读 `status`，CLI 备用路径读 `alternative_status`。区分 `no_reader` 未接入、`unavailable` 无结果、`empty` 型号列表为空、`other_chat` 错聊天、`denied` 拒绝、`timeout` 超时。无回调时不可声称 Top chats 返回了空数据。接收型号后保留 `estimate_status`，与 CLI 的 `thread_requested` 分开。禁止为同一缺口循环重试。
+
+**已有摘要**　通过 `assess(..., check_usage=True, usage_reader=read_projection)` 或 `--usage-stdin` 输入下列一种脱敏投影，混用专用回调时两个读取器都不执行，仅将用量标为 `invalid`。带型号的投影标为 `supplied_projection`，不计作自动读取。命令行使用 UTF-8 标准输入，不能与 `--evidence-stdin` 共用一个输入流。最多 8192 字节、64 个型号，不传正文、费用或真实标识。
 
 - 当前聊天的脱敏投影示例为 `{"source":"top_chats","expectedChat":"A","chat":"A","models":["6.3 Astra","6.2 Astra"]}`。独立来源的临时别名必须保持真实对应关系，不能直接抄待查条目。部分结果可加 `"partial":true`。
 - 用户主动提供的型号摘要用 `{"source":"manual","models":["6.2 Astra"]}`，不当成自动读取。仅有账户汇总用 `{"source":"by_model"}`，不传账户明细。无数据可返回 Python 的 `None`。

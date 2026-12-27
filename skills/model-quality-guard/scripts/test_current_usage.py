@@ -316,7 +316,7 @@ class PlanTests(unittest.TestCase):
                               "chat": "A", "models": ["6.2 Astra"]})
             code, result = assess("6.3 Astra", selected="6.3 Astra")
             with mock.patch.object(adapter, "check", return_value=info):
-                attach_current_usage(result, prompted=False, top_chats_reader=reader)
+                attach_current_usage(result, prompted=False, top_chats_reader=reader, expected_chat="A")
             self.assertEqual((code, result["evidence_status"]), (0, "blue"))
             self.assertEqual(reader.call_count, count)
             self.assertEqual(result["usage_check"]["models"], ["gpt-6.2-astra"] if count else [])
@@ -357,7 +357,126 @@ class PlanTests(unittest.TestCase):
             code, result = assess("6.3 Astra", selected="6.3 Astra")
             info, _ = simulate()
             with mock.patch.object(adapter, "check", return_value=info):
-                attach_current_usage(result, prompted=False, top_chats_reader=lambda: row)
+                attach_current_usage(result, prompted=False, top_chats_reader=lambda: row, expected_chat="A")
             self.assertEqual(result["usage_check"]["models"], [])
             self.assertIn("Top chats", result["usage_check"]["hint"])
             self.assertEqual((code, result["evidence_status"]), (0, "blue"))
+
+    def test_no_reader_is_distinct_from_empty_or_unavailable(self):
+        cases = [(None, False, "no_reader"),
+                 (mock.Mock(return_value=None), True, "unavailable"),
+                 (mock.Mock(return_value=dict(source="top_chats", chat="A", models=[])), True, "empty")]
+        for reader, attempted, state in cases:
+            info, msgs = simulate()
+            code, result = assess("6.3 Astra", selected="6.3 Astra")
+            with mock.patch.object(adapter, "check", return_value=info):
+                attach_current_usage(result, prompted=False, expected_chat="A", top_chats_reader=reader)
+            out = result["usage_check"]
+            self.assertEqual((code, result["evidence_status"]), (0, "blue"))
+            self.assertEqual((len(msgs), out["thread_requested"]), (1, False))
+            self.assertEqual((out["top_chats_attempted"], out["alternative_status"]), (attempted, state))
+            self.assertEqual((out["status"], out["models"]), ("personal_plan", []))
+            self.assertIn("Analytics", out["hint"])
+            self.assertIn("Chats", out["hint"])
+            if reader:
+                reader.assert_called_once_with()
+
+    def test_callback_cannot_supply_its_own_chat_binding(self):
+        for row in (dict(source="top_chats", chat="other", models=["6.2 Astra"]),
+                    dict(source="top_chats", chat="other", expectedChat="other", models=["6.2 Astra"]),
+                    dict(source="top_chats", chat="local", expectedChat="other", models=["6.2 Astra"])):
+            info, _ = simulate()
+            code, result = assess("6.3 Astra", selected="6.3 Astra")
+            with mock.patch.object(adapter, "check", return_value=info):
+                attach_current_usage(result, prompted=True, expected_chat="local", top_chats_reader=lambda: row)
+            out = result["usage_check"]
+            self.assertEqual((out["alternative_status"], out["models"]), ("other_chat", []))
+            self.assertEqual((code, result["evidence_status"], out["hint"]), (0, "blue", None))
+            self.assertNotIn("6.2", json.dumps(out))
+
+    def test_missing_host_alias_does_not_invoke_callback(self):
+        for expected in (None, "", "a b", 1, True):
+            info, _ = simulate()
+            reader = mock.Mock()
+            _, result = assess("6.3 Astra", selected="6.3 Astra")
+            with mock.patch.object(adapter, "check", return_value=info):
+                attach_current_usage(result, prompted=False, expected_chat=expected, top_chats_reader=reader)
+            reader.assert_not_called()
+            out = result["usage_check"]
+            self.assertEqual((out["alternative_status"], out["top_chats_attempted"]), ("unbound_chat", False))
+
+    def test_host_first_without_cli_preserves_main_result(self):
+        row = dict(source="top_chats", chat="private_alias", models=["6.2 Astra"], partial=True)
+        reader = mock.Mock(return_value=row)
+        args = dict(selected="6.3 Astra", expected_chat="private_alias", top_chats_reader=reader)
+        with mock.patch.object(adapter, "check") as cli:
+            self.assertIsNone(assess("6.3 Astra", **args)[1]["usage_check"])
+            reader.assert_not_called()
+            code, result = assess("6.3 Astra", check_usage=True, **args)
+            cli.assert_not_called()
+        reader.assert_called_once_with()
+        out = result["usage_check"]
+        self.assertEqual((out["status"], out["models"]), ("partial", ["gpt-6.2-astra"]))
+        self.assertTrue(out["top_chats_attempted"])
+        self.assertEqual((code, result["evidence_status"], result["backend_route"]), (0, "blue", "unverified"))
+        self.assertNotIn("private_alias", json.dumps(result))
+
+    def test_scoped_reader_errors_and_untrusted_sources(self):
+        for reader, expected in ((mock.Mock(side_effect=PermissionError("secret")), "denied"),
+                                 (mock.Mock(side_effect=TimeoutError("secret")), "timeout"),
+                                 (mock.Mock(side_effect=RuntimeError("secret")), "reader_error"),
+                                 (mock.Mock(return_value=dict(source="manual", models=["6.2 Astra"])), "invalid"),
+                                 (mock.Mock(return_value=dict(source="by_model")), "invalid"),
+                                 (mock.Mock(return_value=dict(source="top_chats", chat="A", models=[],
+                                                              title="secret")), "invalid")):
+            code, result = assess("6.3 Astra", selected="6.3 Astra", check_usage=True, strict=True,
+                                  top_chats_reader=reader, expected_chat="A", usage_prompted=True)
+            reader.assert_called_once_with()
+            out = result["usage_check"]
+            self.assertEqual((code, out["status"], out["models"], out["hint"]), (3, expected, [], None))
+            self.assertNotIn("secret", json.dumps(result))
+
+    def test_projection_is_not_an_automatic_read(self):
+        row = dict(source="top_chats", chat="A", expectedChat="A", models=["6.3 Astra"])
+        _, result = assess("6.3 Astra", check_usage=True, usage_reader=lambda: row)
+        out = result["usage_check"]
+        self.assertEqual((out["source"], out["top_chats_attempted"]), ("supplied_projection", False))
+        self.assertEqual(result["backend_route"], "unverified")
+
+    def test_account_gate_suppresses_top_chats(self):
+        for state in ("workspace_unverified", "invalid_desktop", "account_conflict",
+                      "no_chatgpt_session", "thread_mismatch", "access_unavailable"):
+            reader = mock.Mock()
+            _, result = assess("6.3 Astra", selected="6.3 Astra")
+            with mock.patch.object(adapter, "check", return_value=adapter.unavailable(state)):
+                attach_current_usage(result, prompted=False, expected_chat="A", top_chats_reader=reader)
+            reader.assert_not_called()
+            out = result["usage_check"]
+            self.assertEqual((out["status"], out["top_chats_attempted"]), (state, False))
+            self.assertNotIn("Top chats", out["hint"])
+
+    def test_standalone_stops_on_access_or_identity_conflict(self):
+        for state in ("workspace_unverified", "invalid_desktop", "account_conflict",
+                      "no_chatgpt_session", "thread_mismatch", "access_unavailable"):
+            with mock.patch.object(adapter.sys, "argv", ["reader", "--current-main"]), \
+                 mock.patch.object(adapter, "check", return_value=adapter.unavailable(state)), \
+                 mock.patch("builtins.print") as output:
+                self.assertEqual(adapter.main(), 2)
+                out = json.loads(output.call_args.args[0])
+            self.assertEqual(out["status"], state)
+            self.assertIn("Stop", out["hint"])
+            self.assertNotIn("Top chats", out["hint"])
+
+    def test_mixed_readers_never_erase_the_main_decision(self):
+        for opts in (dict(selected="6.3 Astra"), dict(selected="6.3 Astra", strict=True),
+                     dict(blocked=True), dict(reported="6.2 Astra", same_request=True, source="response")):
+            plain_code, plain = assess("6.3 Astra", **opts)
+            scoped, projection = mock.Mock(), mock.Mock()
+            code, result = assess("6.3 Astra", check_usage=True, expected_chat="A", usage_reader=projection,
+                                  top_chats_reader=scoped, **opts)
+            scoped.assert_not_called()
+            projection.assert_not_called()
+            self.assertEqual(result["usage_check"]["status"], "invalid")
+            self.assertFalse(result["usage_check"]["top_chats_attempted"])
+            result["usage_check"] = None
+            self.assertEqual((code, result), (plain_code, plain))

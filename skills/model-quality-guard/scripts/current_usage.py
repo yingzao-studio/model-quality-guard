@@ -294,7 +294,7 @@ def read_current(desktop=None, prior_null=False):
     try:
         threading.Thread(target=receive, daemon=True).start()
         send({"id": 1, "method": "initialize", "params": {"clientInfo": {
-            "name": "model_quality_guard", "title": "Local chat usage check", "version": "1.5.0"}}})
+            "name": "model_quality_guard", "title": "Local chat usage check", "version": "1.6.0"}}})
         send({"method": "initialized"})
         return query(send, thread, desktop, prior_null)
     finally:
@@ -342,10 +342,12 @@ def main():
     info = check(desktop_input=sys.stdin.buffer if "--desktop-stdin" in args else None,
                  prior_null="--prior-null" in args)
     if info["status"] != "available":
-        if info["status"] in ("account_conflict", "invalid_desktop", "workspace_unverified"):
+        if info["status"] in ("account_conflict", "invalid_desktop", "workspace_unverified",
+                              "no_chatgpt_session", "thread_mismatch", "access_unavailable"):
             info["hint"] = "Stop the usage check. Keep the current login."
         elif info["status"] == "personal_plan":
-            info["hint"] = "Use authorized Top chats for this chat if available. No per-response inference."
+            info["hint"] = ("No Top chats lookup here. If visible, manually check desktop Top chats "
+                            "or CLI /usage > View analytics > Chats (loads multiple chats).")
         else:
             info["hint"] = "View usage or Top chats. No per-response inference."
     print(json.dumps(info))

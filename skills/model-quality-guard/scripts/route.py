@@ -10,6 +10,7 @@ DISPLAY = re.compile(
     re.I | re.ASCII,
 )
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,159}")
+ALIAS = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MOVING = {"auto", "automatic", "default", "latest", "unknown", "none", "null"}
 SOURCES = ("response", "message", "untrusted")
 ACTORS = ("main", "subagent", "unknown")
@@ -28,13 +29,20 @@ def projected_actor(record):
     return actor, {key: value for key, value in record.items() if key != "actor"}
 
 
-def usage_projection(row):
+def usage_projection(row, expected_chat=None):
     """Accept only a minimal host projection, never an account dump or chat history."""
     if row is None:
         return "unavailable", []
     if not isinstance(row, dict):
         raise ValueError("expected a usage projection")
     source = row.get("source")
+    if expected_chat is not None:
+        if source != "top_chats":
+            raise ValueError("expected one scoped Top chats row")
+        # Compare against the host's pre-bound alias even if both row fields agree.
+        if "expectedChat" in row and identifier(row["expectedChat"]) != expected_chat:
+            return "other_chat", []
+        row = dict(row, expectedChat=expected_chat)
     if source == "by_model":
         fields(row, ("source",))
         return "account_only", []
@@ -66,26 +74,36 @@ def usage_projection(row):
     return status, normalized
 
 
-def read_usage(reader, prompted):
-    """The host alone supplies an authorized read-only callback scoped to this chat."""
-    try:
-        row = reader() if reader is not None else None
-    except TimeoutError:
-        status, models = "timeout", []
-    except PermissionError:
-        status, models = "denied", []
-    except ValueError:
-        status, models = "invalid", []
-    except Exception:
-        # An optional host integration must not leak errors or interrupt the main task.
-        status, models = "reader_error", []
+def read_usage(reader, prompted, *, scoped=False, expected_chat=None):
+    """Only a pre-scoped host callback may count as an automatic Top chats attempt."""
+    attempted = False
+    models = []
+    if reader is None:
+        status = "no_reader" if scoped else "unavailable"
+    elif not callable(reader):
+        status = "invalid"
+    elif scoped and (not isinstance(expected_chat, str) or not ALIAS.fullmatch(expected_chat)):
+        status = "unbound_chat"
     else:
+        attempted = scoped
         try:
-            status, models = usage_projection(row)
+            status, models = usage_projection(reader(), expected_chat if scoped else None)
+        except TimeoutError:
+            status = "timeout"
+        except PermissionError:
+            status = "denied"
         except ValueError:
-            status, models = "invalid", []
+            status = "invalid"
+        except Exception:
+            # Never expose host exceptions or interrupt the main decision.
+            status = "reader_error"
+    return usage_result(status, models, prompted, attempted)
+
+
+def usage_result(status, models, prompted, attempted):
     return {
-        "status": status, "models": models,
+        "status": status, "models": models, "top_chats_attempted": attempted,
+        "source": ("host.top_chats" if attempted else "supplied_projection") if models else None,
         "scope": "chat_lifetime_including_subagents" if models else None,
         "downgrade_inference": "none",
         "hint": None if prompted or status in ("manual", "available") else USAGE_HINT,
@@ -130,7 +148,7 @@ def fields(obj, keys):
 
 
 def identifier(value):
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value):
+    if not isinstance(value, str) or not ALIAS.fullmatch(value):
         raise ValueError("expected a nonempty opaque correlation alias")
     return value
 
@@ -237,7 +255,8 @@ def assess(target: str, *, configured: str | None = None,
            rerouted_to: str | None = None, same_turn: bool = False,
            evidence: dict | None = None, report_actor: str | None = None,
            reroute_actor: str | None = None, check_usage: bool = False,
-           usage_reader=None, usage_prompted: bool = False) -> tuple[int, dict]:
+           usage_reader=None, usage_prompted: bool = False,
+           top_chats_reader=None, expected_chat: str | None = None) -> tuple[int, dict]:
     flags = (same_request, strict, blocked, same_turn, check_usage, usage_prompted)
     if not all(isinstance(flag, bool) for flag in flags):
         raise ValueError("confirmation flags must be boolean")
@@ -283,7 +302,15 @@ def assess(target: str, *, configured: str | None = None,
     code, colour, action, reasons, alert = decide(
         report, seen, choice, planned, event, blocked, strict)
     # Compute the main decision before consulting any aggregate. No feedback path.
-    usage = read_usage(usage_reader, usage_prompted) if check_usage else None
+    usage = None
+    if check_usage:
+        scoped = top_chats_reader is not None or expected_chat is not None
+        if scoped and usage_reader is not None:
+            usage = usage_result("invalid", [], usage_prompted, False)
+        elif scoped:
+            usage = read_usage(top_chats_reader, usage_prompted, scoped=True, expected_chat=expected_chat)
+        else:
+            usage = read_usage(usage_reader, usage_prompted)
     return code, {
         "usage_check": usage, "subject": "main",
         "evidence_status": colour, "reasons": reasons, "alert": alert, "ignored": ignored,
@@ -298,7 +325,7 @@ def assess(target: str, *, configured: str | None = None,
 
 
 def attach_current_usage(result, *, prompted, desktop_input=None, prior_null=False,
-                         top_chats_reader=None):
+                         top_chats_reader=None, expected_chat=None):
     """Use only after the host verified the current main chat and authorized CLI context."""
     try:
         # Python -I excludes the skill directory. Only load the reviewed sibling.
@@ -317,13 +344,14 @@ def attach_current_usage(result, *, prompted, desktop_input=None, prior_null=Fal
     status = info["status"]
     alternate = {"personal_plan", "unknown_plan", "plan_not_listed", "prior_null",
                  "thread_usage_null", "no_model_breakdown"}
-    if top_chats_reader is not None and status in alternate:
-        # The host owns the authorized, pre-scoped callback. It cannot set the main grade.
-        extra = read_usage(top_chats_reader, prompted)
+    info["top_chats_attempted"] = False
+    if status in alternate:
+        extra = read_usage(top_chats_reader, prompted, scoped=True, expected_chat=expected_chat)
+        info["top_chats_attempted"] = extra["top_chats_attempted"]
         info["alternative_status"] = extra["status"]
         if extra["status"] in ("available", "partial"):
             info["estimate_status"] = status
-            info.update(extra, source="host.top_chats")
+            info.update(extra)
             status = info["status"]
     details = {
         "personal_plan": "个人套餐已跳过 CLI 单聊天估算。",
@@ -345,10 +373,18 @@ def attach_current_usage(result, *, prompted, desktop_input=None, prior_null=Fal
     }
     hint = USAGE_HINT
     if status == "personal_plan":
-        hint = ("优先看 Codex → Settings → Usage & billing → Analytics → Top chats，若可用仅展开本聊天。"
-                "整段统计可能包含子代理，无法确认本条执行型号。")
+        detail = {
+            "no_reader": "本次未接入单聊天读取器。",
+            "unbound_chat": "未独立确认当前聊天，未调用读取器。",
+            "other_chat": "返回的聊天不符，已丢弃。",
+            "denied": "缺少单聊天读取权限。",
+            "empty": "未提供型号。",
+            "timeout": "读取超时。",
+        }.get(info["alternative_status"], "未取得可核实的单聊天摘要。")
+        hint = (detail + "若可见，可手动查看桌面端 Settings → Usage & billing → Analytics → Top chats。"
+                "CLI 可选 /usage → View analytics → Chats，会加载多条本地聊天。统计可能含子代理。")
     if status in {"account_conflict", "workspace_unverified", "invalid_desktop",
-                  "no_chatgpt_session", "thread_mismatch"}:
+                  "no_chatgpt_session", "thread_mismatch", "access_unavailable"}:
         hint = ""
     info["hint"] = None if prompted or status == "available" else (
         details.get(status, "本次无法核实当前聊天用量。") + hint)
