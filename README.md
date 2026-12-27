@@ -29,6 +29,16 @@
 
 **从 1.1 升级**　脚本返回 `0` 也可能是普通蓝色。需要确认同条报告一致的程序应核对 `evidence_status == "green"`。查看[判定与提醒](skills/model-quality-guard/references/adapter.md#模型发布与型号判读)和[结构化证据核对](skills/model-quality-guard/references/adapter.md#结构化证据核对)。该功能仅处理已获准且脱敏的可见元数据，无需额外连接或令牌。
 
+## 官方用量与子代理
+
+> $model-quality-guard 核查当前 Codex 聊天的型号。能只读核对就自动查，无法查询请提示一次。把主助手、子代理和整段聊天的统计分开说明。
+
+先核对主会话的选择、逐条报告与改派通知。若宿主已授权并能单独提供当前聊天的型号摘要，按需读取一次。无法自动查询时，在 Codex 桌面查看 **Settings → Usage & billing → Analytics → Top chats**，若可用，展开当前聊天。只提供型号即可，请隐藏账号、费用与其他聊天。
+
+[OpenAI 用量说明](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex) 说明 Top chats 统计包含整段历史和子代理。Usage history 中的 By model 范围更大。两者都不能确定某一条主回复的执行型号。即便整段只列出另一个型号，也不改变主助手判色。角色不明就保留未知。
+
+[接入示例与隐私范围](skills/model-quality-guard/references/adapter.md#核对聊天用量) 说明如何使用现有宿主的只读回调或脱敏标准输入。没有相应宿主能力时，单独运行脚本只会给出手动路径。脚本不登录、不调用私有接口，也不建立监控。
+
 ## 使用边界
 
 |任务|处理方式|
@@ -49,7 +59,7 @@
 python -I -B tools/verify.py
 ```
 
-命令先检查文件摘要，再在隔离的缓存路径中运行全部用例，检查 1,620 种证据组合，最后重放 1.1 版已复核的固定任务答案。不登录、不联网、不提交模型请求。自检适用于发现文件漂移和部分风险，不能替代独立安全审计。评测样本很小，不能据此宣称模型能力提升。
+命令先检查文件摘要，再在隔离的缓存路径中运行全部用例，检查 1,620 种证据组合和 1,568 种角色与用量组合，最后重放 1.1 版已复核的固定任务答案。不登录、不联网、不提交模型请求。自检适用于发现文件漂移和部分风险，不能替代独立安全审计。评测样本很小，不能据此宣称模型能力提升。
 
 ## 地址与版本
 
@@ -59,4 +69,4 @@ python -I -B tools/verify.py
 
 ## English
 
-Copy only `skills/model-quality-guard` into `~/.agents/skills/` and invoke `$model-quality-guard`. For plain chat, paste the English section of the [portable core](skills/model-quality-guard/references/core.md). Review the code before running `python -I -B tools/verify.py` from the repository root. The checks run offline. Blue permits normal work with review, unless strict mode is requested. Check the evidence_status field for green when a matching response report is required. A selected model, an observed version or a benchmark score cannot prove backend routing or a general improvement in model capability.
+Copy only `skills/model-quality-guard` into `~/.agents/skills/` and invoke `$model-quality-guard`. For plain chat, paste the English section of the [portable core](skills/model-quality-guard/references/core.md). Review the code before running `python -I -B tools/verify.py` from the repository root. The checks run offline. Top chats may include subagents and older turns. Chat and account totals never determine a main response's evidence level. Blue permits normal work with review, unless strict mode is requested. Check the evidence_status field for green when a matching response report is required. A selected model, an observed version or a benchmark score cannot prove backend routing or a general improvement in model capability.

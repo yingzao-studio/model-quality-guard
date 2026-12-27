@@ -1,4 +1,4 @@
-"""Classify supplied model labels. No calls to a provider or changes to routing."""
+"""Grade main-response evidence. Optional usage checks use only a supplied host reader."""
 import argparse
 import json
 import re
@@ -11,6 +11,84 @@ DISPLAY = re.compile(
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,159}")
 MOVING = {"auto", "automatic", "default", "latest", "unknown", "none", "null"}
 SOURCES = ("response", "message", "untrusted")
+ACTORS = ("main", "subagent", "unknown")
+USAGE_MODEL = re.compile(r"(?:gpt-[0-9]|o[1-9]|codex-[a-z0-9])[a-z0-9._-]{0,79}", re.I | re.ASCII)
+USAGE_HINT = ("如需补查，请在 Codex 桌面端打开 Settings → Usage & billing → Analytics → Top chats，"
+              "若可用，展开当前聊天。只提供型号，隐藏账号、费用和其他聊天。统计含子代理，不能证明单条路由。")
+
+
+def projected_actor(record):
+    # Legacy projections already attest IDs independently bound to the main response/turn.
+    if not isinstance(record, dict):
+        raise ValueError("expected a metadata object")
+    actor = record.get("actor", "main")
+    if actor not in ACTORS:
+        raise ValueError("invalid evidence actor")
+    return actor, {key: value for key, value in record.items() if key != "actor"}
+
+
+def usage_projection(row):
+    """Accept only a minimal host projection, never an account dump or chat history."""
+    if row is None:
+        return "unavailable", []
+    if not isinstance(row, dict):
+        raise ValueError("expected a usage projection")
+    source = row.get("source")
+    if source == "by_model":
+        fields(row, ("source",))
+        return "account_only", []
+    if source == "manual":
+        fields(row, ("source", "models"))
+        status = "manual"
+    elif source == "top_chats":
+        required = {"source", "expectedChat", "chat", "models"}
+        if "partial" in row:
+            required.add("partial")
+        fields(row, required)
+        if identifier(row["expectedChat"]) != identifier(row["chat"]):
+            return "other_chat", []
+        if not isinstance(row.get("partial", False), bool):
+            raise ValueError("invalid completeness flag")
+        status = "partial" if row.get("partial") else "available"
+    else:
+        raise ValueError("unknown usage source")
+    models = row["models"]
+    if not isinstance(models, list) or len(models) > 64:
+        raise ValueError("expected at most 64 model labels")
+    if not models:
+        return "empty", []
+    if any(not isinstance(item, str) or len(item) > 160 for item in models):
+        raise ValueError("invalid model label")
+    normalized = list(dict.fromkeys(label(item) for item in models))
+    if any(not specific(item) or not USAGE_MODEL.fullmatch(item) for item in normalized):
+        raise ValueError("unexpected model in chat usage")
+    return status, normalized
+
+
+def read_usage(reader, prompted):
+    """The host alone supplies an authorized read-only callback scoped to this chat."""
+    try:
+        row = reader() if reader is not None else None
+    except TimeoutError:
+        status, models = "timeout", []
+    except PermissionError:
+        status, models = "denied", []
+    except ValueError:
+        status, models = "invalid", []
+    except Exception:
+        # An optional host integration must not leak errors or interrupt the main task.
+        status, models = "reader_error", []
+    else:
+        try:
+            status, models = usage_projection(row)
+        except ValueError:
+            status, models = "invalid", []
+    return {
+        "status": status, "models": models,
+        "scope": "chat_lifetime_including_subagents" if models else None,
+        "downgrade_inference": "none",
+        "hint": None if prompted or status in ("manual", "available") else USAGE_HINT,
+    }
 
 
 def label(value: str) -> str:
@@ -74,25 +152,29 @@ def correlate(snapshot):
     model, origin, destination = None, None, None
     ignored = []
     if "response" in parts:
-        record = snapshot["response"]
+        report_actor, record = projected_actor(snapshot["response"])
         fields(record, ("object", "id", "status", "model"))
         if record["object"] != "response" or not isinstance(record["status"], str):
             raise ValueError("invalid response projection")
-        if identifier(record["id"]) != expected["responseId"]:
+        if report_actor != "main":
+            ignored.append("report_" + report_actor)
+        elif identifier(record["id"]) != expected["responseId"]:
             ignored.append("other_response")
         elif record["status"] != "completed":
             ignored.append("response_not_completed")
         else:
             model = label(record["model"])
     if "reroute" in parts:
-        event = snapshot["reroute"]
+        reroute_actor, event = projected_actor(snapshot["reroute"])
         fields(event, ("method", "params"))
         if event["method"] != "model/rerouted":
             raise ValueError("expected model/rerouted")
         params = event["params"]
         fields(params, ("threadId", "turnId", "fromModel", "toModel"))
         thread, turn = identifier(params["threadId"]), identifier(params["turnId"])
-        if thread != expected["threadId"] or turn != expected["turnId"]:
+        if reroute_actor != "main":
+            ignored.append("reroute_" + reroute_actor)
+        elif thread != expected["threadId"] or turn != expected["turnId"]:
             ignored.append("other_thread_or_turn")
         else:
             origin, destination = label(params["fromModel"]), label(params["toModel"])
@@ -152,15 +234,18 @@ def assess(target: str, *, configured: str | None = None,
            source: str = "untrusted", same_request: bool = False,
            strict: bool = False, blocked: bool = False, rerouted_from: str | None = None,
            rerouted_to: str | None = None, same_turn: bool = False,
-           evidence: dict | None = None) -> tuple[int, dict]:
-    if not all(isinstance(flag, bool) for flag in (same_request, strict, blocked, same_turn)):
+           evidence: dict | None = None, report_actor: str | None = None,
+           reroute_actor: str | None = None, check_usage: bool = False,
+           usage_reader=None, usage_prompted: bool = False) -> tuple[int, dict]:
+    flags = (same_request, strict, blocked, same_turn, check_usage, usage_prompted)
+    if not all(isinstance(flag, bool) for flag in flags):
         raise ValueError("confirmation flags must be boolean")
     goal = label(target)
     if not specific(goal):
         raise ValueError("a target must identify a specific model, including its family")
     ignored = []
     if evidence is not None:
-        if (any(v is not None for v in (reported, rerouted_from, rerouted_to))
+        if (any(v is not None for v in (reported, rerouted_from, rerouted_to, report_actor, reroute_actor))
                 or same_request or same_turn or source != "untrusted"):
             raise ValueError("do not mix projected evidence with manual report or reroute flags")
         reported, rerouted_from, rerouted_to, ignored = correlate(evidence)
@@ -169,6 +254,11 @@ def assess(target: str, *, configured: str | None = None,
         same_turn = rerouted_from is not None
     if source not in SOURCES or (reported is None and (same_request or source != "untrusted")):
         raise ValueError("invalid source or missing report")
+    if any(actor is not None and actor not in ACTORS for actor in (report_actor, reroute_actor)):
+        raise ValueError("invalid evidence actor")
+    if reported is not None and report_actor in ("subagent", "unknown"):
+        ignored.append("report_" + report_actor)
+        reported, source, same_request = None, "untrusted", False
     config, choice, seen = [label(item) if item is not None else None
                             for item in (configured, selected, reported)]
     trusted = same_request and source in {"response", "message"}
@@ -177,6 +267,9 @@ def assess(target: str, *, configured: str | None = None,
     if ((rerouted_from is None) != (rerouted_to is None) or
             (same_turn and rerouted_from is None)):
         raise ValueError("a reroute event needs both fromModel and toModel")
+    if rerouted_from is not None and reroute_actor in ("subagent", "unknown"):
+        ignored.append("reroute_" + reroute_actor)
+        same_turn, rerouted_from, rerouted_to = False, None, None
     event = None
     if same_turn:
         destination = label(rerouted_to)
@@ -188,7 +281,10 @@ def assess(target: str, *, configured: str | None = None,
         ignored.append("unbound_reroute")
     code, colour, action, reasons, alert = decide(
         report, seen, choice, planned, event, blocked, strict)
+    # Compute the main decision before consulting any aggregate. No feedback path.
+    usage = read_usage(usage_reader, usage_prompted) if check_usage else None
     return code, {
+        "usage_check": usage, "subject": "main",
         "evidence_status": colour, "reasons": reasons, "alert": alert, "ignored": ignored,
         "evidence_mode": "projected_metadata" if evidence is not None else "supplied_labels",
         "target": goal, "configured": config, "selected": choice,
@@ -208,18 +304,28 @@ def main() -> int:
     parser.add_argument("--rerouted-from", help="official model/rerouted fromModel")
     parser.add_argument("--rerouted-to", help="official model/rerouted toModel")
     parser.add_argument("--same-turn", action="store_true",
-                        help="caller matched an official event to both threadId and turnId")
+                        help="caller matched the main thread and turn for this event")
     parser.add_argument("--reported", help="label observed on a response")
     parser.add_argument("--source", choices=SOURCES, default="untrusted")
     parser.add_argument("--same-request", action="store_true",
-                        help="caller has bound official metadata to this request")
+                        help="caller has bound official metadata to this main request")
     parser.add_argument("--strict", action="store_true",
                         help="hold model-dependent work without a matching report")
     parser.add_argument("--blocked", action="store_true",
                         help="explicit service limit, unavailable model or fallback warning")
-    parser.add_argument("--evidence-stdin", action="store_true",
-                        help="read a minimal de-identified JSON projection from stdin, up to 8192 bytes")
+    parser.add_argument("--report-actor", choices=ACTORS, help="origin of a manual per-response report")
+    parser.add_argument("--reroute-actor", choices=ACTORS, help="origin of a manual reroute notice")
+    parser.add_argument("--check-usage", action="store_true", help="show fallback if no chat usage reader")
+    parser.add_argument("--usage-prompted", action="store_true", help="already prompted during this task")
+    input_mode = parser.add_mutually_exclusive_group()
+    input_mode.add_argument("--evidence-stdin", action="store_true",
+                            help="read projected per-response evidence from stdin, up to 8192 bytes")
+    input_mode.add_argument("--usage-stdin", action="store_true",
+                            help="read one projected chat summary from stdin, up to 8192 bytes")
     args = vars(parser.parse_args())
+    if args.pop("usage_stdin"):
+        args["check_usage"] = True
+        args["usage_reader"] = lambda: parse_evidence(sys.stdin.buffer.read(8193))
     try:
         if args.pop("evidence_stdin"):
             args["evidence"] = parse_evidence(sys.stdin.buffer.read(8193))

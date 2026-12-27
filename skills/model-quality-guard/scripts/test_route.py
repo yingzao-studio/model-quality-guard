@@ -241,3 +241,164 @@ class RouteTests(unittest.TestCase):
         snapshot["reroute"]["method"] = "model/verification"
         with self.assertRaises(ValueError):
             assess("6.3 Astra", evidence=snapshot)
+
+    def test_usage_is_on_demand_and_reads_once(self):
+        calls = []
+
+        def read_current():
+            calls.append(1)
+            return {"source": "top_chats", "expectedChat": "alias_A", "chat": "alias_A",
+                    "models": ["6.2 Astra", "GPT-6.2-Astra", "6.3 Astra"]}
+
+        options = dict(selected="6.3 Astra", usage_reader=read_current)
+        self.assertIsNone(assess("6.3 Astra", **options)[1]["usage_check"])
+        self.assertEqual(calls, [])
+        result = assess("6.3 Astra", check_usage=True, **options)
+        self.assertReport(result, 0, "unknown")
+        summary = result[1]["usage_check"]
+        self.assertEqual(calls, [1])
+        self.assertEqual(summary["status"], "available")
+        self.assertEqual(summary["models"], ["gpt-6.2-astra", "gpt-6.3-astra"])
+        self.assertEqual(summary["scope"], "chat_lifetime_including_subagents")
+        self.assertIsNone(summary["hint"])
+        self.assertNotIn("alias_A", json.dumps(result))
+
+    def test_usage_never_sets_main_colour(self):
+        for models in (["6.3 Astra"], ["6.2 Astra"], ["6.2 Astra", "6.3 Astra"]):
+            def read_current():
+                return {"source": "top_chats", "expectedChat": "A", "chat": "A", "models": models}
+            for expected, opts in ((None, {}), ("blue", {"selected": "6.3 Astra"}),
+                                   ("yellow", {"blocked": True}),
+                                   ("green", dict(reported="6.3 Astra", source="message", same_request=True)),
+                                   ("red", dict(reported="6.2 Astra", source="response", same_request=True))):
+                normal = assess("6.3 Astra", **opts)
+                code, data = assess("6.3 Astra", check_usage=True, usage_reader=read_current, **opts)
+                self.assertEqual((code, data["evidence_status"]), (normal[0], expected))
+                for key in ("alert", "action", "reasons", "reported", "backend_route"):
+                    self.assertEqual(data[key], normal[1][key])
+                self.assertEqual(data["usage_check"]["downgrade_inference"], "none")
+
+    def test_usage_missing_or_wrong_scope_prompts_once(self):
+        records = [(None, "unavailable"), ({"source": "by_model"}, "account_only"),
+                   ({"source": "top_chats", "chat": "B", "expectedChat": "A",
+                     "models": ["other-private-model"]}, "other_chat"),
+                   ({"source": "top_chats", "chat": "A", "expectedChat": "A", "models": []}, "empty")]
+        for sample, status in records:
+            for prompted in (False, True):
+                code, data = assess("6.3 Astra", selected="6.3 Astra", check_usage=True,
+                                    usage_reader=lambda: sample, usage_prompted=prompted)
+                info = data["usage_check"]
+                self.assertEqual((code, info["status"], info["models"]), (0, status, []))
+                self.assertEqual("Top chats" in (info["hint"] or ""), not prompted)
+                self.assertNotIn("other-private-model", json.dumps(data))
+                self.assertIsNone(data["alert"])
+
+    def test_usage_denied_or_failed_keeps_main_result(self):
+        for exc in (PermissionError, TimeoutError, RuntimeError):
+            def unavailable():
+                raise exc("do not disclose details")
+            result = self.reported("6.2 Astra", check_usage=True, usage_reader=unavailable)
+            self.assertReport(result, 4, "older_astra")
+            self.assertEqual(result[1]["evidence_status"], "red")
+            self.assertTrue(result[1]["usage_check"]["hint"])
+            self.assertNotIn("do not disclose", json.dumps(result))
+        info = assess("6.3 Astra", check_usage=True)[1]["usage_check"]
+        self.assertEqual(info["status"], "unavailable")
+        self.assertIn("Usage & billing", info["hint"])
+
+    def test_usage_rejects_unscoped_or_sensitive_payloads(self):
+        good = dict(source="top_chats", chat="A", expectedChat="A", models=["6.2 Astra"])
+        for invalid in ([], {}, dict(good, chat=True), dict(good, expectedChat=""),
+                        dict(good, models="6.2 Astra"), dict(good, models=["6.3 Astra"] * 65),
+                        dict(good, models=[{"actor": "main", "model": "6.2 Astra"}]),
+                        dict(good, credits="private"), dict(good, email="private"),
+                        dict(good, models=[None]), dict(good, source="by_model")):
+            code, data = assess("6.3 Astra", selected="6.3 Astra", check_usage=True,
+                                usage_reader=lambda: invalid)
+            self.assertEqual((code, data["usage_check"]["status"]), (0, "invalid"))
+            self.assertEqual(data["usage_check"]["models"], [])
+            self.assertNotIn("private", json.dumps(data))
+        with self.assertRaises(ValueError):
+            assess("6.3 Astra", check_usage="false")
+
+    def test_manual_usage_and_partial_data_are_separate(self):
+        manual = dict(source="manual", models=["6.2 Astra"])
+        partial = dict(source="top_chats", expectedChat="A", chat="A", models=["6.3 Astra"], partial=True)
+        for row, state in ((manual, "manual"), (partial, "partial")):
+            code, data = assess("6.3 Astra", selected="6.3 Astra", check_usage=True, usage_reader=lambda: row)
+            self.assertEqual((code, data["evidence_status"]), (0, "blue"))
+            self.assertEqual(data["usage_check"]["status"], state)
+            self.assertEqual(data["usage_check"]["downgrade_inference"], "none")
+
+    def test_subagent_or_unknown_report_cannot_grade_main(self):
+        for actor in ("subagent", "unknown"):
+            for model in ("6.2 Astra", "6.3 Astra"):
+                result = self.reported(model, selected="6.3 Astra", report_actor=actor)
+                self.assertReport(result, 0, "unknown")
+                self.assertEqual(result[1]["evidence_status"], "blue")
+                self.assertIsNone(result[1]["reported"])
+                self.assertIn("report_" + actor, result[1]["ignored"])
+                held = self.reported(model, selected="6.3 Astra", strict=True, report_actor=actor)
+                self.assertReport(held, 3, "unknown")
+                self.assertEqual(held[1]["action"], "hold_dependent_work")
+
+    def test_report_and_event_actors_are_independent(self):
+        event = dict(rerouted_from="6.3 Astra", rerouted_to="6.2 Astra", same_turn=True)
+        for actor in ("subagent", "unknown"):
+            data = self.reported("6.3 Astra", report_actor="main", reroute_actor=actor, **event)[1]
+            self.assertEqual(data["evidence_status"], "green")
+            self.assertIsNone(data["reroute"])
+            self.assertIn("reroute_" + actor, data["ignored"])
+            data = self.reported("6.2 Astra", report_actor=actor, reroute_actor="main", **event)[1]
+            self.assertEqual(data["evidence_status"], "yellow")
+            self.assertIsNotNone(data["reroute"])
+        with self.assertRaises(ValueError):
+            self.reported("6.2 Astra", report_actor="guess")
+
+    def test_projected_actors_cannot_override_main(self):
+        evidence = {"expected": {"threadId": "A", "turnId": "B", "responseId": "C"},
+                    "response": {"actor": "subagent", "object": "response", "id": "C",
+                                 "status": "completed", "model": "6.2 Astra"},
+                    "reroute": {"actor": "unknown", "method": "model/rerouted",
+                                "params": {"threadId": "A", "turnId": "B",
+                                           "fromModel": "6.3 Astra", "toModel": "6.2 Astra"}}}
+        result = assess("6.3 Astra", selected="6.3 Astra", evidence=evidence)
+        self.assertReport(result, 0, "unknown")
+        self.assertEqual(result[1]["evidence_status"], "blue")
+        self.assertIsNone(result[1]["reroute"])
+        with self.assertRaises(ValueError):
+            assess("6.3 Astra", evidence=evidence, report_actor="main")
+        evidence["response"]["actor"] = "main"
+        self.assertEqual(assess("6.3 Astra", evidence=evidence)[1]["evidence_status"], "red")
+
+    def test_usage_only_displays_recognizable_model_labels(self):
+        for item in ("unknown", "auto", "6.2", "gpt-6-latest", "not-a-model", "demo@example.invalid",
+                     "https://example.invalid", "sk-fake-token", "12345678", "/private/example"):
+            sample = {"source": "top_chats", "chat": "A", "expectedChat": "A", "models": [item]}
+            info = assess("6.3 Astra", check_usage=True, usage_reader=lambda: sample)[1]["usage_check"]
+            self.assertEqual((info["status"], info["models"]), ("invalid", []))
+            self.assertTrue(info["hint"])
+            self.assertNotIn(item, json.dumps(info))
+
+    def test_usage_distinguishes_timeout_denial_and_reader_failure(self):
+        for error, status in ((TimeoutError, "timeout"), (PermissionError, "denied"),
+                              (TypeError, "reader_error"), (RuntimeError, "reader_error")):
+            def broken():
+                raise error("private diagnostic")
+            code, data = assess("6.3 Astra", selected="6.3 Astra", check_usage=True, usage_reader=broken)
+            self.assertEqual((code, data["usage_check"]["status"]), (0, status))
+            self.assertNotIn("private diagnostic", json.dumps(data))
+
+    def test_ignored_actors_need_no_parseable_model(self):
+        evidence = {"expected": {"threadId": "A", "turnId": "B", "responseId": "C"},
+                    "response": {"actor": "subagent", "object": "response", "id": "C",
+                                 "status": "completed", "model": "irrelevant data"},
+                    "reroute": {"actor": "unknown", "method": "model/rerouted",
+                                "params": {"threadId": "A", "turnId": "B",
+                                           "fromModel": None, "toModel": "irrelevant data"}}}
+        code, data = assess("6.3 Astra", selected="6.3 Astra", evidence=evidence)
+        self.assertEqual((code, data["evidence_status"]), (0, "blue"))
+        self.assertEqual(data["ignored"], ["report_subagent", "reroute_unknown"])
+        self.assertNotIn("irrelevant data", json.dumps(data))
+        evidence["response"].update(actor="main", model="6.2 Astra")
+        self.assertEqual(assess("6.3 Astra", evidence=evidence)[1]["evidence_status"], "red")
