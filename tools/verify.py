@@ -29,6 +29,9 @@ def main():
         if f"Ran {audit['test_definitions']} tests" not in text or not text.strip().endswith("OK"):
             print("Check for skipped or missing tests.")
             return 1
+        matrix = subprocess.run([*command, "tools/route_matrix.py"], cwd=ROOT)
+        if matrix.returncode:
+            return matrix.returncode
         return subprocess.run([*command, "evaluation/score.py"], cwd=ROOT).returncode
 
 

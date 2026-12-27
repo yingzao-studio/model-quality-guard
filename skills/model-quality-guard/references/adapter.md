@@ -30,10 +30,39 @@
 
 有具体目标或用户要求核对时，先区分厂商与产品。要查新时才打开 [Codex 模型页](https://learn.chatgpt.com/docs/models)、[API 型号](https://developers.openai.com/api/docs/models) 或对应厂商来源。新发布不代表账号可选。明确的 Astra、Sol、Terra 全名支持大小写、空格和常见连字符归一化。例如 `GPT-6.2-Sol` 与 `6.2 Sol` 都指 `gpt-6.2-sol`。不合并不同系列、快照、后缀、裸版本号、移动别名或未知厂商的大小写差异。只对完整 Astra 主次版本排序。用户明确说“6.3 Astra → 6.2 Astra”时才按同系列判读。
 
-- 默认配置用 `--configured`，当前所选用 `--selected`，后者覆盖默认。均不能证明实际路由。列表、推理强度、速度、自述、子代理和其他轮次也不能代替同条证据。
-- 只有直接可见、来源已核对的 [API 响应型号](https://developers.openai.com/api/reference/resources/responses/methods/retrieve) 或产品逐条报告才传 `--reported ID --source response --same-request` 或 `--source message`。手填、转述或示例用于演练，不认证身份。
-- [App Server 协议](https://learn.chatgpt.com/docs/app-server) 的 `model/rerouted` 通知需核对当前会话和轮次两个标识，才传 `--rerouted-from FROM --rerouted-to TO --same-turn`。不记录真实标识符。事件只能说明报告过改派，不能证明最终响应。转回目标时还需匹配的同条报告且无其他冲突。未见通知也不能排除改派。
-- 示例 `python -I -B scripts/route.py --target "6.2 Sol" --selected GPT-6.2-Sol` 的计划应匹配，但报告未知。退出 0 表示本条报告一致，2 为输入不适用，3 为无合格报告，4 为冲突或阻碍。必要时用 `--blocked` 标注服务限制。没有型号要求就继续任务。只有用户明确指定严格模式时加 `--strict`，证据不足只暂停依赖项。无法事前保证所用型号时如实说明。脚本始终保留 `backend_route=unverified`。
+**先核来源，再按优先顺序判读。** 只用宿主已授权、直接可见的字段。无目标时正常做任务。无法关联到本条的自述、转述、历史截图、模型列表、推理强度、速度、子代理或其他会话均不作逐条证据。对未核来源只做模拟，不把脚本输出说成实测。
+
+1. 核对目标与当前选择。默认值传 `--configured`，本会话明确所选传 `--selected`，后者优先。没有选择记录时不从默认值补填。CLI 与桌面会话分开判断。
+2. 查同一条已完成的 [Responses API 响应](https://developers.openai.com/api/reference/resources/responses/methods/retrieve) 的 `model`，或产品直接展示且语义明确的逐条报告。仅来源和关联都核实后传 `--reported ID --source response --same-request`，逐条产品标记用 `--source message`。模型自述不能传为 message。
+3. [App Server 官方通知](https://learn.chatgpt.com/docs/app-server) 必须是 `model/rerouted` 且 `threadId` 与 `turnId` 同时匹配。核对起止型号和可见原因后才传 `--rerouted-from FROM --rerouted-to TO --same-turn`。事件不等于最终响应。核对多次通知的顺序，只有最后明确转回目标、同条报告匹配且无其他冲突才能解除。顺序不明、目标确实受限或存在未解决冲突用 `--blocked`。单纯慢、429 或质量差交给故障恢复，不作改派证据。
+
+|优先级与状态|触发依据|动作|
+|---|---|---|
+|🔴 red 不符|可信同条报告的明确型号与目标不同|指出目标与报告差异，保留进度，只暂停依赖项。不同系列、快照或更高版本也可能不符，不推断降档原因。|
+|🟡 yellow 存疑|改派未解决、有效选择或默认值冲突、受限、逐条报告只有裸版本或移动别名|指出具体疑点和待核证据，保留进度，暂缓依赖项，继续独立工作。|
+|🟢 green 一致|同条可信报告匹配且无未解决问题|正常执行，仅陈述本条服务报告一致。|
+|🔵 blue 已选择|当前明确选择匹配，缺少合格逐条报告且无冲突|正常工作，用一个边界反例复核，无需重复查路由。|
+|不判色 `null`|只有匹配的配置或没有可采信的证据|说明证据不足，继续不要求型号保证的工作。|
+
+仅在要求核验时简报状态。发现黄红时，在下一个相关动作前报告“状态、目标、冲突字段、影响、下一步”，同一未变问题只提醒一次。不得自动换模型、重复提交或对外发送。明确要求严格模式才用 `--strict`，此时蓝色或无色也只暂停指定型号依赖项。任何颜色均保留 `backend_route=unverified`，未看到改派也不能排除改派。
+
+在技能目录运行 `python -I -B scripts/route.py --target "6.3 Astra" --selected gpt-6.3-astra`。预期 `evidence_status=blue`、`action=continue_with_review`、`report_relation=unknown`。退出 0 表示绿或普通蓝可继续，2 表示输入无效，3 表示无色或严格模式下蓝色缺报告，4 表示黄或红。旧版仅凭 0 判断报告一致的调用方，需改查 `evidence_status`。查看 `reasons` 和 `alert` 定位告警，`ignored` 记录排除原因。已有合法结构化元数据时可用 [字段核对](#结构化证据核对)。
+
+## 结构化证据核对
+
+可选的 `--evidence-stdin` 只读标准输入中的一个 UTF-8 JSON 对象，最多 8192 字节。只配合目标、选择、配置、严格或阻断标志使用，不混用手工报告和改派参数。不要传原始日志、对话、凭据、真实标识符或完整 API 对象。由可信宿主在内存中把标识换成本次临时别名（英数、下划线、短横线，1–128 字符），保持相等关系。将当前上下文独立给出的预期标识放入 `expected`，不能从待核数据回填。无法取得独立关联信息就跳过此方法。
+
+以下为构造样例。只核其中一项时移除另一项及对应的预期标识。两项共用时须先由宿主核实响应属于该会话及该轮。API 与另一个 Codex 会话的证据不能拼接。
+
+```json
+{
+  "expected": {"responseId":"A","threadId":"B","turnId":"C"},
+  "response": {"object":"response","id":"A","status":"completed","model":"gpt-6.3-astra"},
+  "reroute": {"method":"model/rerouted","params":{"threadId":"B","turnId":"C","fromModel":"gpt-6.3-astra","toModel":"gpt-6.2-astra"}}
+}
+```
+
+此例有冲突，预期黄色。已完成且 ID 匹配的响应才参与报告判断。错轮或其他响应按 `ignored` 排除，相等比较无法辨别来源冒充或伪造。脚本不保存或回显临时关联标识，不主动联网或订阅事件。没有可靠来源时明确说实际路由无法验证。
 
 ## 高峰期与分步恢复
 

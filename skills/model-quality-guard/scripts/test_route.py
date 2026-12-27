@@ -1,7 +1,8 @@
 """Synthetic labels only. These tests do not exercise a live service."""
+import json
 import unittest
 
-from route import assess
+from route import assess, parse_evidence
 
 
 class RouteTests(unittest.TestCase):
@@ -18,7 +19,7 @@ class RouteTests(unittest.TestCase):
             with self.subTest(model=model):
                 self.assertReport(self.reported(model, target="6.2 Sol"), 4, "different_id")
         self.assertReport(self.reported("vendor/X", target="vendor/x"), 4, "different_id")
-        self.assertReport(assess("6.2 Sol", selected="GPT-6.2-Sol"), 3, "unknown")
+        self.assertReport(assess("6.2 Sol", selected="GPT-6.2-Sol"), 0, "unknown")
 
     def assertReport(self, result, code, relation):
         self.assertEqual(result[0], code)
@@ -33,8 +34,10 @@ class RouteTests(unittest.TestCase):
 
     def test_selection_is_not_a_receipt(self):
         result = assess("6.3 Astra", configured="gpt-6.3-astra", selected="6.3 Astra")
-        self.assertReport(result, 3, "unknown")
-        self.assertEqual(result[1]["action"], "independent_work_only")
+        self.assertReport(result, 0, "unknown")
+        self.assertEqual(result[1]["action"], "continue_with_review")
+        self.assertEqual(result[1]["evidence_status"], "blue")
+        self.assertIsNone(result[1]["alert"])
 
     def test_wrong_selection_holds_without_alleging_fallback(self):
         result = assess("6.3 Astra", configured="6.3 Astra", selected="6.2 Astra")
@@ -114,3 +117,127 @@ class RouteTests(unittest.TestCase):
         for flags in ({"same_turn": True}, {"rerouted_to": "6.2 Astra"}, {"same_turn": "false"}):
             with self.assertRaises(ValueError):
                 assess("6.3 Astra", **flags)
+
+    def test_blue_is_usable_and_strict_is_opt_in(self):
+        for strict in (False, True):
+            result = assess("6.3 Astra", selected="GPT-6.3-Astra", strict=strict)
+            self.assertReport(result, 3 if strict else 0, "unknown")
+            self.assertEqual(result[1]["evidence_status"], "blue")
+            self.assertEqual(result[1]["action"],
+                             "hold_dependent_work" if strict else "continue_with_review")
+            self.assertEqual(bool(result[1]["alert"]), strict)
+
+    def test_no_selection_no_colour(self):
+        for config in (None, "6.3 Astra"):
+            result = assess("6.3 Astra", configured=config)
+            self.assertReport(result, 3, "unknown")
+            self.assertIsNone(result[1]["evidence_status"])
+            self.assertIsNone(result[1]["alert"])
+
+    def test_green_and_red_require_a_bound_report(self):
+        for model, colour in (("6.3 Astra", "green"), ("6.2 Astra", "red")):
+            for source in ("message", "response"):
+                result = assess("6.3 Astra", reported=model, source=source, same_request=True)
+                self.assertEqual(result[1]["evidence_status"], colour)
+                self.assertEqual(bool(result[1]["alert"]), colour == "red")
+                self.assertEqual(result[1]["backend_route"], "unverified")
+                for opts in (dict(source=source), dict(source="untrusted", same_request=True)):
+                    code, data = assess("6.3 Astra", selected="6.3 Astra", reported=model, **opts)
+                    self.assertEqual((code, data["evidence_status"]), (0, "blue"))
+                    self.assertEqual(data["report_relation"], "unknown")
+
+    def test_yellow_conflicts_and_red_priority(self):
+        for opts, reason in ((dict(blocked=True), "blocked"),
+                             (dict(selected="6.2 Astra"), "selection_conflict"),
+                             (dict(configured="6.2 Astra"), "configuration_conflict"),
+                             (dict(rerouted_from="6.3 Astra", rerouted_to="6.2 Astra",
+                                   same_turn=True), "reroute_unresolved")):
+            for model, colour in ((None, "yellow"), ("6.3 Astra", "yellow"), ("6.2 Astra", "red")):
+                code, data = (self.reported(model, **opts) if model else assess("6.3 Astra", **opts))
+                self.assertEqual((code, data["evidence_status"]), (4, colour))
+                self.assertIn(reason, data["reasons"])
+                self.assertTrue(data["alert"])
+                self.assertEqual(data["action"], "hold_dependent_work")
+                self.assertNotIn("已降档", data["alert"])
+
+    def test_return_requires_resolution(self):
+        event = dict(rerouted_from="6.2 Astra", rerouted_to="6.3 Astra", same_turn=True)
+        self.assertEqual(assess("6.3 Astra", **event)[1]["evidence_status"], "yellow")
+        self.assertEqual(self.reported("6.3 Astra", **event)[1]["evidence_status"], "green")
+        self.assertEqual(self.reported("6.3 Astra", blocked=True, **event)[1]["evidence_status"], "yellow")
+
+    def test_ambiguous_reports_never_turn_red(self):
+        for model in ("auto", "alias:latest", "6.2", "unknown"):
+            code, data = self.reported(model)
+            self.assertEqual((code, data["evidence_status"]), (4, "yellow"))
+            self.assertIn("ambiguous_report", data["reasons"])
+
+    def test_structured_response_requires_matching_id_and_completed_status(self):
+        for identifier, status, expected in (("corr_A", "completed", "red"),
+                                              ("corr_B", "completed", "blue"),
+                                              ("corr_A", "in_progress", "blue"),
+                                              ("corr_A", "failed", "blue")):
+            snapshot = {"expected": {"responseId": "corr_A"},
+                        "response": {"id": identifier, "object": "response",
+                                     "model": "6.2 Astra", "status": status}}
+            code, data = assess("6.3 Astra", selected="6.3 Astra", evidence=snapshot)
+            self.assertEqual(data["evidence_status"], expected)
+            self.assertEqual(code, 4 if expected == "red" else 0)
+            self.assertNotIn("corr_", json.dumps(data))
+            self.assertEqual(data["backend_route"], "unverified")
+            self.assertEqual(bool(data["ignored"]), expected == "blue")
+
+    def test_structured_reroute_requires_both_identifiers(self):
+        for thread, turn, colour in (("ctx_A", "ctx_B", "yellow"), ("ctx_C", "ctx_B", "blue"),
+                                     ("ctx_A", "ctx_C", "blue")):
+            snapshot = {"expected": {"threadId": "ctx_A", "turnId": "ctx_B"},
+                        "reroute": {"method": "model/rerouted",
+                                    "params": {"threadId": thread, "turnId": turn,
+                                               "fromModel": "6.3 Astra", "toModel": "6.2 Astra"}}}
+            code, data = assess("6.3 Astra", selected="6.3 Astra", evidence=snapshot)
+            self.assertEqual(data["evidence_status"], colour)
+            self.assertEqual(code, 4 if colour == "yellow" else 0)
+            self.assertNotIn("ctx_", json.dumps(data))
+            self.assertEqual(data["reroute"] is None, colour == "blue")
+
+    def test_structured_input_rejects_ambiguous_sources(self):
+        snapshot = {"expected": {"responseId": "a"},
+                    "response": {"id": "a", "object": "response", "status": "completed",
+                                 "model": "6.3 Astra"}}
+        for obj in ({}, [], {"expected": {}}, dict(snapshot, prompt="do not ingest"),
+                    dict(snapshot, expected={"responseId": True}),
+                    dict(snapshot, response=dict(snapshot["response"], object="message")),
+                    dict(snapshot, response=dict(snapshot["response"], output="private")),
+                    dict(snapshot, reroute={"method": "model/verification", "params": {}})):
+            with self.assertRaises(ValueError):
+                assess("6.3 Astra", evidence=obj)
+        with self.assertRaises(ValueError):
+            self.reported("6.2 Astra", evidence=snapshot)
+        with self.assertRaises(ValueError):
+            assess("6.3 Astra", evidence=snapshot, same_turn=True)
+        self.assertEqual(assess("6.3 Astra", evidence=snapshot)[1]["evidence_status"], "green")
+
+    def test_projection_has_a_size_limit_and_unique_fields(self):
+        for raw in (b'{}' + b' ' * 8191, b'null', b'{"a":1,"a":2}', b'{"a":{"k":1,"k":2}}',
+                    b'\xff', b'{}{}', b'[' * 1200):
+            with self.assertRaises(ValueError):
+                parse_evidence(raw)
+        self.assertEqual(parse_evidence(b'{"abc":true}'), {"abc": True})
+
+    def test_projection_cannot_hide_a_conflicting_event(self):
+        snapshot = {"expected": {"threadId": "t", "turnId": "u", "responseId": "r"},
+                    "response": {"id": "r", "object": "response", "status": "completed",
+                                 "model": "6.3 Astra"},
+                    "reroute": {"method": "model/rerouted",
+                                "params": {"threadId": "t", "turnId": "u",
+                                           "fromModel": "6.3 Astra", "toModel": "6.2 Astra"}}}
+        code, data = assess("6.3 Astra", evidence=snapshot)
+        self.assertEqual((code, data["evidence_status"]), (4, "yellow"))
+        self.assertEqual(data["reasons"], ["reroute_unresolved"])
+        snapshot["reroute"]["params"]["turnId"] = "other"
+        code, data = assess("6.3 Astra", evidence=snapshot)
+        self.assertEqual((code, data["evidence_status"]), (0, "green"))
+        self.assertEqual(data["ignored"], ["other_thread_or_turn"])
+        snapshot["reroute"]["method"] = "model/verification"
+        with self.assertRaises(ValueError):
+            assess("6.3 Astra", evidence=snapshot)

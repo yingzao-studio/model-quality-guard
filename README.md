@@ -14,6 +14,21 @@
 
 在其他助手中，可粘贴双语核心的对应语言段落。无兼容 Python 时可手工复核。其他平台能否自动发现技能及执行工具需单独验证。
 
+## 四级型号证据
+
+> $model-quality-guard 目标为 6.3 Astra。核对当前选择与同条报告。蓝色正常工作并复核，出现冲突先告诉我受影响的步骤。
+
+|状态|可见依据|下一步|
+|---|---|---|
+|🟢 一致|可信的同条型号报告匹配，且没有未解决的冲突|正常工作，仅说明该条报告一致|
+|🔵 已选择|当前选择匹配，缺逐条报告且无冲突|正常工作并用反例复核。仅用户要求严格模式时才暂停依赖项|
+|🟡 存疑|改派未解决、证据含糊、当前选择冲突或明确受限|保留进度，提示原因并核对证据，暂缓依赖项|
+|🔴 不符|可信的同条报告明确显示另一个型号|指出差异，暂停依赖项，不推断原因|
+
+只看到匹配的默认配置时暂不判色。出现多个信号时优先考虑红、黄、绿、蓝。同一冲突只提醒一次。未受影响的工作继续进行。技能不能认证材料来源或证明实际服务端路由。
+
+**从 1.1 升级**　脚本返回 `0` 也可能是普通蓝色。需要确认同条报告一致的程序应核对 `evidence_status == "green"`。查看[判定与提醒](skills/model-quality-guard/references/adapter.md#模型发布与型号判读)和[结构化证据核对](skills/model-quality-guard/references/adapter.md#结构化证据核对)。该功能仅处理已获准且脱敏的可见元数据，无需额外连接或令牌。
+
 ## 使用边界
 
 |任务|处理方式|
@@ -34,7 +49,7 @@
 python -I -B tools/verify.py
 ```
 
-命令先检查文件摘要，再在隔离的缓存路径中运行全部用例，最后重放已复核的固定任务答案。不登录、不联网、不提交模型请求。自检适用于发现文件漂移和部分风险，不能替代独立安全审计。评测样本很小，不能据此宣称模型能力提升。
+命令先检查文件摘要，再在隔离的缓存路径中运行全部用例，检查 1,620 种证据组合，最后重放 1.1 版已复核的固定任务答案。不登录、不联网、不提交模型请求。自检适用于发现文件漂移和部分风险，不能替代独立安全审计。评测样本很小，不能据此宣称模型能力提升。
 
 ## 地址与版本
 
@@ -44,4 +59,4 @@ python -I -B tools/verify.py
 
 ## English
 
-Copy only `skills/model-quality-guard` into `~/.agents/skills/` and invoke `$model-quality-guard`. For plain chat, paste the English section of the [portable core](skills/model-quality-guard/references/core.md). Review the code before running `python -I -B tools/verify.py` from the repository root. The checks run offline. A selected model, an observed version or a benchmark score cannot prove backend routing or a general improvement in model capability.
+Copy only `skills/model-quality-guard` into `~/.agents/skills/` and invoke `$model-quality-guard`. For plain chat, paste the English section of the [portable core](skills/model-quality-guard/references/core.md). Review the code before running `python -I -B tools/verify.py` from the repository root. The checks run offline. Blue permits normal work with review, unless strict mode is requested. Check the evidence_status field for green when a matching response report is required. A selected model, an observed version or a benchmark score cannot prove backend routing or a general improvement in model capability.

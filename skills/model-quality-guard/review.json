@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "fixes": [
     {
       "change": "区分标准正则表达式和动态代码编译，减少静态检查误警。",
@@ -108,23 +108,67 @@
     {
       "change": "候选审核拒绝已编译字节码，使用干净的源码副本。",
       "test": "ReviewTests.test_candidate_requires_clean_source"
+    },
+    {
+      "change": "普通蓝色继续并加强复核，明确要求严格模式时只暂停依赖项。",
+      "test": "RouteTests.test_blue_is_usable_and_strict_is_opt_in"
+    },
+    {
+      "change": "只有默认配置时不判蓝色。",
+      "test": "RouteTests.test_no_selection_no_colour"
+    },
+    {
+      "change": "绿红判断需要能关联同条的服务报告。",
+      "test": "RouteTests.test_green_and_red_require_a_bound_report"
+    },
+    {
+      "change": "黄红提醒保留冲突原因，明确不符优先。",
+      "test": "RouteTests.test_yellow_conflicts_and_red_priority"
+    },
+    {
+      "change": "改派转回目标后仍需复查报告与限制。",
+      "test": "RouteTests.test_return_requires_resolution"
+    },
+    {
+      "change": "对含糊报告保留疑点，不直接认定不符。",
+      "test": "RouteTests.test_ambiguous_reports_never_turn_red"
+    },
+    {
+      "change": "仅比对已完成且编号对应的响应。",
+      "test": "RouteTests.test_structured_response_requires_matching_id_and_completed_status"
+    },
+    {
+      "change": "同时匹配会话和轮次，避免引用别轮通知。",
+      "test": "RouteTests.test_structured_reroute_requires_both_identifiers"
+    },
+    {
+      "change": "拒绝混用手工声明、额外字段及不合要求的结构。",
+      "test": "RouteTests.test_structured_input_rejects_ambiguous_sources"
+    },
+    {
+      "change": "限制元数据输入长度并拒绝重复字段与非法编码。",
+      "test": "RouteTests.test_projection_has_a_size_limit_and_unique_fields"
+    },
+    {
+      "change": "同条报告与改派冲突时保留提醒，忽略错轮事件。",
+      "test": "RouteTests.test_projection_cannot_hide_a_conflicting_event"
     }
   ],
   "sha256": {
     "agents/openai.yaml": "6f5efc4b061a714fc14f35b31d982ff62a2e2aa87971ff8099becd3dfb75e27d",
-    "references/adapter.md": "6128e2bcad0db905582899fdce09b68ed7f189a17eb66adaae7bd46acffcf506",
-    "references/core.md": "590883d3e2040e2f42e77fec1f52937141a1160214290d433eca1cd12793e1f9",
-    "references/review.md": "fda777876389b6f76444d5484f5e6aa1ee7e6bac867edb52d0941cf4dcf39c24",
+    "references/adapter.md": "960017e6c6257f8f184ca547a19fc65f7bbaab344e138d82e78bc919624d69bb",
+    "references/core.md": "81d92d255581ce9d59330e5119f9f3c5743d43f5f15c094d634cc74351bd270a",
+    "references/review.md": "8fabdfbbd568c3d0bd40771bf751db1244c59b4a685a996d86a00697d8b68dc9",
     "scripts/compare.py": "d1f5524505991f8007bb252710aa774b5f521306754dd9bf9dc90905e64ba5b1",
     "scripts/probe.py": "9f03d14c7e619c6d71b2753803454843458e863c730235e6e46870c855c4290b",
     "scripts/recovery.py": "f2c4098af55afac9feba5a9f93ae60ca22df7ef62bf8cfde102c25b336188800",
-    "scripts/route.py": "44fd191146f48f0234945b26bd9404ee0935f968a0ba33d1d863834420db8cb3",
+    "scripts/route.py": "b4510298ac082440166d27d0e13999ceca370227f060462f2cbfb90997ee6f05",
     "scripts/selfcheck.py": "dfb37f83a7d86e25ecf3414cb6427540520b3df5a8ebbbab672bb0f0f3853c0d",
     "scripts/test_compare.py": "e9e572d9d8868bbf72cb1fc1286a7292f94291d72574d00b397642b20d20b3d1",
     "scripts/test_probe.py": "8e743bcfb4e91840ebdc8137d214a41eefa3d54522c6ab72a68907155c9ce6bc",
     "scripts/test_recovery.py": "2410f52e25ecfd6f5f6faf61a0c6ff11338c7658900913c2f9cf3628ba2d6819",
-    "scripts/test_route.py": "28ebf8a8cf1a143befa7b5dd5ba03a79d44574b76e43616de1a8c9230bd38bba",
+    "scripts/test_route.py": "f2ea4de86611763099376e8064f1947d644ece45099200e1bc658b9b7e246b8d",
     "scripts/test_selfcheck.py": "a4a1ad5a80734d8a40649dfca67b70b45d7613edc4b87efd4cb380145e73c81f",
-    "SKILL.md": "7608b0424075c9644eab0e1c156fb791aec457d20a5fa095cf686e3dc27c3465"
+    "SKILL.md": "ee5774455c288056b03a476e91ed7085e35d5e8bfacc4b191ca37fe0573ea44e"
   }
 }
