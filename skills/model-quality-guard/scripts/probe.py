@@ -57,14 +57,16 @@ def runtime_relation(cli, daemon_status, daemon_cli, app_server):
     """Compare observations only for a running daemon. Never infer which session it serves."""
     if daemon_status not in DAEMON_STATES:
         raise ValueError("unrecognized daemon status")
-    if daemon_status != "running" or cli is None:
-        return "unknown"
+    # Validate every supplied field before returning any caller observations.
     installed = version(cli, observed=True)
-    if daemon_cli is not None and version(daemon_cli, observed=True) != installed:
-        return "cli_source_conflict"
-    if app_server is None:
-        return "unknown"
+    daemon = version(daemon_cli, observed=True)
     running = version(app_server)
+    if daemon_status != "running" or installed is None:
+        return "unknown"
+    if daemon is not None and daemon != installed:
+        return "cli_source_conflict"
+    if running is None:
+        return "unknown"
     if running == installed:
         return "same"
     return "server_older" if running < installed else "server_newer"

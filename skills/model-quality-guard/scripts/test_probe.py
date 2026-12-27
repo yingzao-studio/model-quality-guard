@@ -102,3 +102,12 @@ class ProbeTests(unittest.TestCase):
             cli_advice("0.169.0", "0.177.1", "0.180.0", "false", "false")
         with self.assertRaises(ValueError):
             cli_advice("0.169.0", None, None, False, True)
+
+    def test_even_unused_version_inputs_are_validated(self):
+        for opts in (dict(daemon_status="stopped", app_server="private@example.invalid"),
+                     dict(daemon_status="unknown", daemon_cli="not-a-version"),
+                     dict(daemon_status="running", daemon_cli="not-a-version"),
+                     dict(cli="0.169.0", daemon_status="running",
+                          daemon_cli="0.170.0", app_server="private@example.invalid")):
+            with self.subTest(opts=opts), self.assertRaises(ValueError):
+                plan(**opts)

@@ -120,9 +120,16 @@ def read_tree(root, *, candidate=False):
     return files
 
 
+def unique_fields(pairs):
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("duplicate review key")
+    return record
+
+
 def audit(root, *, candidate=False):
     files = read_tree(root, candidate=candidate)
-    review = json.loads(files.pop("review.json").decode("utf-8"))
+    review = json.loads(files.pop("review.json").decode("utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(review, dict) or set(review) != {"version", "fixes", "sha256"}:
         raise ValueError("invalid review record")
     if not re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", review["version"]):

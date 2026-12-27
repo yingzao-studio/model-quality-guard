@@ -1,5 +1,6 @@
 import stat
 import unittest
+from unittest import mock
 
 from selfcheck import ROOT, audit, compare_release, inspect_python, is_local_artifact
 
@@ -90,3 +91,11 @@ class ReviewTests(unittest.TestCase):
                 ("scripts/route.py", "proc.stdin.write(data)"),
                 ("scripts/current_usage.py", "another.terminate()")):
             self.assertTrue(inspect_python(name, snippet)[0])
+
+    def test_duplicate_review_keys_fail_at_any_depth(self):
+        for payload in (b'{"version":"1.0.0","version":"2.0.0"}',
+                        b'{"sha256":{"SKILL.md":"a","SKILL.md":"b"}}',
+                        b'{"fixes":[{"test":"A","test":"B"}]}'):
+            with mock.patch("selfcheck.read_tree", return_value={"review.json": payload}):
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    audit(ROOT)

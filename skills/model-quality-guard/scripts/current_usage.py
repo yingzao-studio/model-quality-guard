@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import stat
 import subprocess
 import sys
 import threading
@@ -294,7 +295,7 @@ def read_current(desktop=None, prior_null=False):
     try:
         threading.Thread(target=receive, daemon=True).start()
         send({"id": 1, "method": "initialize", "params": {"clientInfo": {
-            "name": "model_quality_guard", "title": "Local chat usage check", "version": "1.8.0"}}})
+            "name": "model_quality_guard", "title": "Local chat usage check", "version": "1.8.1"}}})
         send({"method": "initialized"})
         return query(send, thread, desktop, prior_null)
     finally:
@@ -316,10 +317,15 @@ def check(*, desktop_input=None, prior_null=False):
     desktop = None
     if desktop_input is not None:
         try:
-            if desktop_input.isatty():
+            # Both CLI entry points require a pipe. In-process callers can
+            # also supply a memory buffer, never a file redirected to stdin.
+            in_memory = (desktop_input is not getattr(sys.stdin, "buffer", None)
+                         and callable(getattr(desktop_input, "getbuffer", None)))
+            if desktop_input.isatty() or (not in_memory and
+                    not stat.S_ISFIFO(os.fstat(desktop_input.fileno()).st_mode)):
                 raise ValueError("requires a private pipe")
             desktop = desktop_projection(desktop_input)
-        except (OSError, ValueError, RecursionError, TypeError):
+        except (AttributeError, OSError, ValueError, RecursionError, TypeError, OverflowError):
             return unavailable("invalid_desktop")
     try:
         if desktop is None and not prior_null:

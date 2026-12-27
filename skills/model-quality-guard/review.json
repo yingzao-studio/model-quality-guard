@@ -1,5 +1,5 @@
 {
-  "version": "1.8.0",
+  "version": "1.8.1",
   "fixes": [
     {
       "change": "区分标准正则表达式和动态代码编译，减少静态检查误警。",
@@ -340,25 +340,49 @@
     {
       "change": "拒绝无来源却含事件的输入，校验执行者和覆盖状态类型。",
       "test": "TurnAuditTests.test_reject_inconsistent_coverage_and_non_string_actor"
+    },
+    {
+      "change": "手工输入的等价起止型号不再触发改派提醒。",
+      "test": "ReleaseRouteTests.test_equivalent_manual_reroute_does_not_pause_work"
+    },
+    {
+      "change": "拒绝常见邮箱、网址及令牌格式的型号输入，避免回显。",
+      "test": "ReleaseRouteTests.test_non_model_input_never_reaches_output"
+    },
+    {
+      "change": "在返回服务状态前校验所有传入版本，避免原样输出无效值。",
+      "test": "ProbeTests.test_even_unused_version_inputs_are_validated"
+    },
+    {
+      "change": "自检拒绝各层重复的清单字段，避免静默覆盖。",
+      "test": "ReviewTests.test_duplicate_review_keys_fail_at_any_depth"
+    },
+    {
+      "change": "两个命令的桌面摘要入口均在读取前拒绝普通文件重定向及设备。",
+      "test": "CurrentChatOnlyTests.test_desktop_file_redirection_stops_before_read"
+    },
+    {
+      "change": "保留通过管道接入最小桌面摘要的能力。",
+      "test": "CurrentChatOnlyTests.test_anonymous_pipe_accepts_minimal_desktop_projection"
     }
   ],
   "sha256": {
     "agents/openai.yaml": "6f5efc4b061a714fc14f35b31d982ff62a2e2aa87971ff8099becd3dfb75e27d",
-    "references/adapter.md": "eee8766f56b08c0a50958eb1c5915e71e819e2971c25d29f41503e324f204995",
+    "references/adapter.md": "2fca3cd39921fa586152a2ed4c2e812dc372a2565da3b859a09857d04758069b",
     "references/core.md": "bf4f5ab228b2715e40abc33f48f18e37c95206a0aae307181aa31e395e5c6983",
-    "references/review.md": "72cb201b77af27b411d06fb5c60e497d6786986e674d4ad67775fdd8fe0174d4",
+    "references/review.md": "6126ad7335c6124a443025371794eed7bd44cac03302e772547573e06ec786e1",
     "scripts/compare.py": "d1f5524505991f8007bb252710aa774b5f521306754dd9bf9dc90905e64ba5b1",
-    "scripts/probe.py": "9f03d14c7e619c6d71b2753803454843458e863c730235e6e46870c855c4290b",
+    "scripts/probe.py": "2cf6402aa3acbd4ad4293a75225b695eeb0ebf60e4106d7b030a0169c6c7d092",
     "scripts/recovery.py": "f2c4098af55afac9feba5a9f93ae60ca22df7ef62bf8cfde102c25b336188800",
-    "scripts/route.py": "96be70685f83ce2225921ae0996bd15f9e7ea51ead9c79b5792091507448aaee",
-    "scripts/selfcheck.py": "fbd6e40f488b20dd64d6105dd723c320642cdb571acebba39be1dccaa94e737b",
+    "scripts/route.py": "8ab51397fcd685f24c97f31ecdba09133dfe9f5e44b584fe42b9c8459763c57c",
+    "scripts/selfcheck.py": "a830e3c6f67c4b5a13ec6350ea00bc8e48ad2f9bfb42d96fc836f2196b76620b",
     "scripts/test_compare.py": "e9e572d9d8868bbf72cb1fc1286a7292f94291d72574d00b397642b20d20b3d1",
-    "scripts/test_probe.py": "8e743bcfb4e91840ebdc8137d214a41eefa3d54522c6ab72a68907155c9ce6bc",
+    "scripts/test_probe.py": "5c34a3758d7ca1b3a3aed6e0c72c2ecd19e13ed14ddb22701541eed80d3346a7",
     "scripts/test_recovery.py": "2410f52e25ecfd6f5f6faf61a0c6ff11338c7658900913c2f9cf3628ba2d6819",
-    "scripts/test_route.py": "ef942cc936d7992a599d8979ce52148217da7d450ed6bd1edac017eb3a719488",
-    "scripts/test_selfcheck.py": "9dc37ea0049058847ef66f261a06a2cc9a1002579a723a0d2bc860ba1036486b",
+    "scripts/test_route.py": "5a4c35bb8a9294cf24667e8b67368fff5eed48963097101765b5fb17eec66585",
+    "scripts/test_selfcheck.py": "0055d4d848cf9d4671023c5c20870ee5d74fc042c924b8eb20fcefdc0bcb1e49",
     "SKILL.md": "d08ce45c255863782acc98dc8f2c7adf0d4cba013e2fc681fb01bafd6a6e09a1",
-    "scripts/current_usage.py": "edbbcacc44b5d49cce0834aaa5c5f37ee4a6ea06f91e75899db2f6778c0bb875",
-    "scripts/test_current_usage.py": "d03f5fd9af82c293bff1df5f9a16c8446deca29ec25f7b9bbad1ca21162575c9"
+    "scripts/current_usage.py": "c4bdf53c9947acff621a88dfd9bd73311d3916ff4cea0e9bc4033bef41a3a45a",
+    "scripts/test_current_usage.py": "6c43eb101255caab8208063aa2ad96cc859f29a26555d8a82549589c01f99c0c"
   }
 }

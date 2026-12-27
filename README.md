@@ -8,8 +8,10 @@
 
 ## 安装与使用
 
+本份源码对应 **1.8.1**，以技能内 `review.json` 的版本为准。下载附件时先核对可信来源的 SHA-256。独立包 `model-quality-guard-v1.8.1.zip` 解压后直接使用含 `SKILL.md` 的目录，保留所附 MIT 许可。完整源码包多一层 `skills/`，另含评测与仓库验证工具。
+
 1. 从 [项目仓库](https://github.com/yingzao-studio/model-quality-guard) 选定可信的分支或提交，下载源码或在已有 Git 环境中克隆。评审中的改动需选择对应 PR 分支。先检查源码。
-2. 只复制 [skills/model-quality-guard](skills/model-quality-guard) 到用户级 `~/.agents/skills/model-quality-guard`。不要把整个仓库或外层 ZIP 直接放进技能目录。升级前先把旧版备份到搜索目录之外。
+2. 使用源码时，只复制 [skills/model-quality-guard](skills/model-quality-guard) 到用户级 `~/.agents/skills/model-quality-guard`。不要把整个仓库或外层 ZIP 直接放进技能目录。升级前先把旧版备份到搜索目录之外。
 3. 打开 Codex 新会话并输入 `$model-quality-guard`，或在技能列表中选择「明鉴」。如未刷新，请重启客户端。[官方技能文档](https://learn.chatgpt.com/docs/build-skills)
 
 在其他助手中，可粘贴双语核心的对应语言段落。无兼容 Python 时可手工复核。其他平台能否自动发现技能及执行工具需单独验证。
@@ -64,7 +66,7 @@
 
 ## 验证
 
-从仓库根目录使用可信的 Python 3.10+，仅依赖标准库。先审代码，再运行以下命令。
+脚本使用 Python 3.10+ 标准库。先核对来源和代码。仅有独立包时，在含 `SKILL.md` 的目录运行 `python -I -B scripts/selfcheck.py`，再按[完整自检](skills/model-quality-guard/references/review.md#完整自检)复测。完整源码包从含 `tools/` 的仓库根目录运行以下命令。
 
 ```text
 python -I -B tools/verify.py
@@ -80,4 +82,4 @@ python -I -B tools/verify.py
 
 ## English
 
-Copy only `skills/model-quality-guard` into `~/.agents/skills/` and invoke `$model-quality-guard`. For plain chat, paste the English section of the [portable core](skills/model-quality-guard/references/core.md). Review the code before running `python -I -B tools/verify.py` from the repository root. The checks run offline. Optional live checks use only the current user’s authorized CLI session and require a host-verified main chat. Personal and unknown plans skip the CLI thread estimate. Bind the main chat independently before passing a scoped reader. Use `--turns-stdin` for host-projected reroute notifications. Historical gaps stay unknown and prior turns do not grade the current turn. For a single-chat restriction, use `--current-chat-only`. It excludes account queries and the multi-chat CLI analytics view before collection. The host supplies the active selection or response evidence. Compare usage workspace IDs and user IDs separately. Missing identity evidence remains unknown. Never retry a null estimate in the same context. See the [adapter](skills/model-quality-guard/references/adapter.md#核对聊天用量) for the reviewed Windows build and other host options. Top chats may include subagents and older turns. Chat and account totals never determine a main response's evidence level. Blue permits normal work with review, unless strict mode is requested. Check the evidence_status field for green when a matching response report is required. A selected model, an observed version or a benchmark score cannot prove backend routing or a general improvement in model capability.
+For the standalone ZIP, use the folder containing `SKILL.md` and run `python -I -B scripts/selfcheck.py` there after review. For a source checkout, copy only `skills/model-quality-guard` into `~/.agents/skills/` and invoke `$model-quality-guard`. For plain chat, paste the English section of the [portable core](skills/model-quality-guard/references/core.md). Review the code before running `python -I -B tools/verify.py` from the repository root. The checks run offline. Optional live checks use only the current user’s authorized CLI session and require a host-verified main chat. Personal and unknown plans skip the CLI thread estimate. Bind the main chat independently before passing a scoped reader. Use `--turns-stdin` for host-projected reroute notifications. Historical gaps stay unknown and prior turns do not grade the current turn. For a single-chat restriction, use `--current-chat-only`. It excludes account queries and the multi-chat CLI analytics view before collection. The host supplies the active selection or response evidence. Compare usage workspace IDs and user IDs separately. Missing identity evidence remains unknown. Never retry a null estimate in the same context. See the [adapter](skills/model-quality-guard/references/adapter.md#核对聊天用量) for the reviewed Windows build and other host options. Top chats may include subagents and older turns. Chat and account totals never determine a main response's evidence level. Blue permits normal work with review, unless strict mode is requested. Check the evidence_status field for green when a matching response report is required. A selected model, an observed version or a benchmark score cannot prove backend routing or a general improvement in model capability.

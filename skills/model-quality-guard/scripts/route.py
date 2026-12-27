@@ -132,7 +132,14 @@ def label(value: str) -> str:
     match = DISPLAY.fullmatch(value)
     if match:
         return f"gpt-{match[1]}.{match[2]}-{match[3].lower()}"
-    if not ID.fullmatch(value):
+    # Reject common non-model inputs before any field can be echoed. This is
+    # a syntax guard, not a general-purpose detector of sensitive data.
+    name, marker, suffix = value.partition("@")
+    suffix = suffix.lower()
+    revision = r"v?[0-9][0-9._-]{0,31}" if "/" in name else r"[0-9][0-9._-]{0,31}"
+    if (not ID.fullmatch(value) or "//" in value
+            or value.lower().startswith(("sk-", "ghp_", "github_pat_", "gho_", "ghs_", "ghu_", "ghr_"))
+            or (marker and suffix not in MOVING and not re.fullmatch(revision, suffix))):
         raise ValueError("use an exact ID or a full Astra, Sol or Terra display label")
     return value
 
@@ -399,9 +406,12 @@ def assess(target: str, *, configured: str | None = None,
         same_turn, rerouted_from, rerouted_to = False, None, None
     event = None
     if same_turn:
-        destination = label(rerouted_to)
-        event = {"from": label(rerouted_from), "to": destination,
-                 "to_relation": relation(goal, destination)}
+        origin, destination = label(rerouted_from), label(rerouted_to)
+        if origin == destination or (USAGE_MODEL.fullmatch(origin) and origin.lower() == destination.lower()):
+            ignored.append("equivalent_reroute")
+        else:
+            event = {"from": origin, "to": destination,
+                     "to_relation": relation(goal, destination)}
     if seen is not None and not trusted:
         ignored.append("unbound_report")
     if rerouted_from is not None and not same_turn:

@@ -1,6 +1,7 @@
 """Offline regression cases. Never starts a CLI, reads a real thread, or uses the network."""
 import io
 import json
+import stat
 import unittest
 from unittest import mock
 
@@ -600,3 +601,32 @@ class CurrentChatOnlyTests(unittest.TestCase):
             self.assertEqual((result["evidence_status"], result["backend_route"]), (colour, "unverified"))
             self.assertEqual(result["usage_check"]["policy"], "current_chat_only")
             self.assertNotIn("local", json.dumps(result))
+
+    def test_desktop_file_redirection_stops_before_read(self):
+        for mode in (stat.S_IFREG, stat.S_IFCHR, stat.S_IFDIR):
+            stream = mock.Mock(spec=["isatty", "fileno", "read"])
+            stream.isatty.return_value = False
+            stream.fileno.return_value = 7
+            with mock.patch.object(adapter.os, "fstat", return_value=mock.Mock(st_mode=mode)), \
+                 mock.patch.object(adapter, "read_current") as cli:
+                result = adapter.check(desktop_input=stream)
+            self.assertEqual(result["status"], "invalid_desktop")
+            stream.read.assert_not_called()
+            cli.assert_not_called()
+
+        with mock.patch.object(adapter.os, "fstat", side_effect=OSError), \
+             mock.patch.object(adapter, "read_current") as cli:
+            self.assertEqual(adapter.check(desktop_input=stream)["status"], "invalid_desktop")
+        stream.read.assert_not_called()
+        cli.assert_not_called()
+
+    def test_anonymous_pipe_accepts_minimal_desktop_projection(self):
+        stream = mock.Mock(spec=["isatty", "fileno", "read"])
+        stream.isatty.return_value = False
+        stream.fileno.return_value = 7
+        stream.read.return_value = json.dumps(desktop()).encode()
+        with mock.patch.object(adapter.os, "fstat", return_value=mock.Mock(st_mode=stat.S_IFIFO)), \
+             mock.patch.object(adapter, "read_current", return_value={"status": "fixture"}) as cli:
+            result = adapter.check(desktop_input=stream)
+        self.assertEqual(result["status"], "fixture")
+        cli.assert_called_once()

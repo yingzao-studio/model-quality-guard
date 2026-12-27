@@ -523,3 +523,39 @@ class TurnAuditTests(unittest.TestCase):
         for raw in (valid.ljust(65537), b'{"turns":[],"turns":[]}'):
             with self.assertRaises(ValueError):
                 parse_evidence(raw, limit=65536)
+
+
+class ReleaseRouteTests(unittest.TestCase):
+    def test_equivalent_manual_reroute_does_not_pause_work(self):
+        for destination in ("GPT-6.3-Astra", "6.3 Astra", "GPT‑6.3 Astra"):
+            code, info = assess("6.3 Astra", selected="6.3 Astra", same_turn=True,
+                                rerouted_from="gpt-6.3-astra", rerouted_to=destination)
+            self.assertEqual((code, info["evidence_status"], info["reroute"]), (0, "blue", None))
+            self.assertIn("equivalent_reroute", info["ignored"])
+        code, info = assess("6.3 Astra", selected="6.3 Astra", same_turn=True,
+                            rerouted_from="6.3 Astra", rerouted_to="6.2 Astra")
+        self.assertEqual((code, info["evidence_status"]), (4, "yellow"))
+
+        code, info = assess("gpt-5.2", selected="gpt-5.2", same_turn=True,
+                            rerouted_from="gpt-5.2", rerouted_to="GPT-5.2")
+        self.assertEqual((code, info["reroute"]), (0, None))
+        code, info = assess("vendor/x", selected="vendor/x", same_turn=True,
+                            rerouted_from="vendor/x", rerouted_to="vendor/X")
+        self.assertEqual((code, info["evidence_status"]), (4, "yellow"))
+
+    def test_non_model_input_never_reaches_output(self):
+        for item in ("private@example.invalid", "https://example.invalid", "file:///sample",
+                     "sk-test-placeholder", "ghp_placeholder", "github_pat_placeholder"):
+            snapshot = dict(expected={"responseId": "x"}, response={
+                "actor": "main", "object": "response", "id": "x", "model": item, "status": "completed"})
+            for opts in ({"reported": item}, {"configured": item}, {"selected": item},
+                         {"evidence": snapshot}, {"same_turn": True, "rerouted_from": item,
+                                                  "rerouted_to": "6.3 Astra"}):
+                with self.subTest(item=item, field=next(iter(opts))):
+                    with self.assertRaises(ValueError) as caught:
+                        assess("6.3 Astra", **opts)
+                    self.assertNotIn(item, str(caught.exception))
+        for model in ("acme/x1", "vendor/model@20260101", "vendor/model@v1"):
+            self.assertEqual(assess(model, selected=model)[0], 0)
+            self.assertEqual(assess(model, selected=model.upper())[1]["evidence_status"], "yellow")
+        self.assertEqual(assess("acme/x1", selected="vendor@latest")[1]["evidence_status"], "yellow")

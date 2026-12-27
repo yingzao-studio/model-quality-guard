@@ -34,7 +34,7 @@ python -I -B -X pycache_prefix=EMPTY -m unittest discover -s scripts -p "test_*.
 python -I -B scripts/probe.py
 ```
 
-确认静态结果为 `ok=true`，实际执行数等于 `test_definitions`，无失败和跳过。普通 `.DS_Store`、空 `__pycache__` 和仅含对应已列脚本的常规 Python 缓存可留在本地，发布包不收入。候选审查会拒绝任何 `.pyc`，请使用干净的源码副本。链接、伪装目录、额外脚本或未知模块缓存仍会阻断。自检不验证字节码内容，不能证明来源可信。摘要检查只覆盖清单列出的文件，清单不自签。AST 只提示部分调用风险，仍须人工复核源码和副作用。
+确认静态结果为 `ok=true`，实际执行数等于 `test_definitions`，无失败和跳过。普通 `.DS_Store`、空 `__pycache__` 和仅含对应已列脚本的常规 Python 缓存可留在本地，发布包不收入。候选审查会拒绝任何 `.pyc`，请使用干净的源码副本。链接、伪装目录、额外脚本或未知模块缓存仍会阻断。自检不验证字节码内容，不能证明来源可信。摘要检查只覆盖清单列出的文件，清单不自签。自检拒绝任意层级的重复键。AST 只提示部分调用风险，仍须人工复核源码和副作用。
 
 ### 型号证据回归
 
@@ -57,4 +57,28 @@ python -I -B scripts/probe.py
 3. **审核差异。** 逐文件审查变更及新增能力，检查导入和文件、网络、子进程、凭据、日志、写入与退出路径。候选在此之前只按数据读取。审查通过后，更新候选的 `review.json`。提高 `version`，在 `fixes` 增加 `change` 和对应新用例的 `test`（类名.方法名）。保留适用的旧修复记录。对已审文件用 `Get-FileHash -Algorithm SHA256 -LiteralPath <文件>` 或等价工具按原始字节计算小写摘要，仅替换 `sha256` 中实际复核过的条目。不得为消除报警盲目刷新清单。
 4. **用旧版审候选。** 从可信旧版运行 `python -I -B scripts/selfcheck.py --candidate <候选目录>`。它读取已列文件、比对摘要、扫描部分敏感调用、检查版本、缺失测试和新增改进关联，不导入候选。静态结果不能证明代码安全或断言有效。清单未签名，不涵盖自身，需与独立可信副本对照。出现未知文件、链接或需要改变文件结构时停止自动验收，单独人工复核完整文件清单和自检器变更。不要从未知来源直接运行脚本。
 5. **验证候选。** 复核运行环境，在隔离任务目录执行候选自检和全套测试，核对测试数、无跳过、无失败。若有本地 `skill-creator/scripts/quick_validate.py` 和兼容依赖，运行它。否则核查名称、YAML 头、引用与实际加载。用同一失败案例和新反例试用，检查离线、权限不足和型号未知等路径。静态检查通过不能替代此步。
-6. **交付或回滚。** 验证通过且已获授权才替换本技能对应目录，备份放在技能搜索路径之外。重新发现、再次运行自检与一个真实使用案例。失败则保留或恢复原版本并报告具体阻碍。不能写入安装路径时交付已审候选与明确差异，说明尚未应用。绝不自动发布、更新其他程序或创建定时任务。
+6. **交付或回滚。** 验证通过且已获授权才替换本技能对应目录，备份放在技能搜索路径之外。分发时附上完整 MIT 许可，分别解压核对独立包和源码包。安装后重新发现、再次运行自检与一个真实使用案例。失败则保留或恢复原版本并报告具体阻碍。不能写入安装路径时交付已审候选与明确差异，说明尚未应用。绝不自动发布、更新其他程序或创建定时任务。
+
+## 分发许可
+
+MIT License
+
+Copyright (c) 2026 yingzao-studio
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
