@@ -14,10 +14,16 @@ FILES = (
     "scripts/selfcheck.py", "scripts/test_probe.py", "scripts/test_route.py",
     "scripts/test_compare.py", "scripts/test_selfcheck.py",
     "scripts/recovery.py", "scripts/test_recovery.py",
+    "scripts/current_usage.py", "scripts/test_current_usage.py",
 )
 ALLOWED = set("argparse ast hashlib json os pathlib re shutil stat sys unittest "
               "compare probe route selfcheck recovery".split())
-SENSITIVE = set("eval exec compile __import__ system popen startfile spawn run connect "
+EXTRA_IMPORTS = {
+    "scripts/route.py": {"current_usage"},
+    "scripts/current_usage.py": {"queue", "subprocess", "threading", "time"},
+    "scripts/test_current_usage.py": {"io", "current_usage"},
+}
+SENSITIVE = set("eval exec compile __import__ system popen Popen terminate startfile spawn run connect "
                 "urlopen write_text write_bytes write unlink remove rename replace "
                 "rmdir mkdir chmod copy copyfile rmtree move".split())
 
@@ -35,7 +41,7 @@ def inspect_python(name, source):
         else:
             imports = []
         for module in imports:
-            if module not in ALLOWED:
+            if module not in ALLOWED and module not in EXTRA_IMPORTS.get(name, ()):
                 findings.append(f"{name}:{node.lineno} review import {module}")
         if isinstance(node, ast.Call):
             fn = node.func
@@ -43,6 +49,14 @@ def inspect_python(name, source):
             if (attr == "compile" and isinstance(fn, ast.Attribute) and
                     isinstance(fn.value, ast.Name) and fn.value.id == "re"):
                 continue
+            if name == "scripts/current_usage.py" and isinstance(fn, ast.Attribute):
+                if ast.unparse(fn) in ("proc.stdin.write", "proc.terminate"):
+                    continue
+                if (ast.unparse(fn) == "subprocess.Popen" and len(node.args) == 1 and
+                        ast.unparse(node.args[0]) == "[str(exe), 'app-server', '--listen', 'stdio://']" and
+                        {kw.arg for kw in node.keywords} ==
+                        {"env", "stdin", "stdout", "stderr", "creationflags"}):
+                    continue
             if attr in SENSITIVE or (attr == "open" and
                     (len(node.args) != 1 or node.keywords or
                      not isinstance(fn, ast.Attribute) or
@@ -65,14 +79,35 @@ def regular(path):
     return info
 
 
-def read_tree(root):
+def is_local_artifact(path, folder, *, candidate=False):
+    """Check local metadata by name and type only. Never trust or load cached bytecode."""
+    mode = regular(path).st_mode
+    if path.name == ".DS_Store":
+        return stat.S_ISREG(mode)
+    if path.name != "__pycache__" or not stat.S_ISDIR(mode):
+        return False
+    for child in path.iterdir():
+        if not stat.S_ISREG(regular(child).st_mode):
+            return False
+        if child.name == ".DS_Store":
+            continue
+        match = re.fullmatch(r"([A-Za-z_]\w*)\.[A-Za-z0-9_-]+(?:\.opt-[0-9]+)?\.pyc", child.name)
+        if not match or f"{folder}/{match[1]}.py" not in FILES:
+            return False
+        if candidate:
+            raise ValueError("review a clean source copy without cached bytecode")
+    return True
+
+
+def read_tree(root, *, candidate=False):
     regular(root)
     allowed = set(FILES) | {"review.json", "agents", "scripts", "references"}
     for folder in ("", "agents", "scripts", "references"):
         base = root / folder
         regular(base)
         for path in base.iterdir():
-            regular(path)
+            if is_local_artifact(path, folder, candidate=candidate):
+                continue
             if path.relative_to(root).as_posix() not in allowed:
                 raise ValueError(f"unexpected entry: {path.name}")
     files = {}
@@ -85,9 +120,16 @@ def read_tree(root):
     return files
 
 
-def audit(root):
-    files = read_tree(root)
-    review = json.loads(files.pop("review.json").decode("utf-8"))
+def unique_fields(pairs):
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("duplicate review key")
+    return record
+
+
+def audit(root, *, candidate=False):
+    files = read_tree(root, candidate=candidate)
+    review = json.loads(files.pop("review.json").decode("utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(review, dict) or set(review) != {"version", "fixes", "sha256"}:
         raise ValueError("invalid review record")
     if not re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", review["version"]):
@@ -121,7 +163,7 @@ def audit(root):
 def compare_release(old, new):
     version, hashes, tests, _, _ = old
     v2, h2, t2, flags, reviewed = new
-    changed = sorted(k for k in hashes if hashes[k] != h2[k])
+    changed = sorted(k for k in set(hashes) | set(h2) if hashes.get(k) != h2.get(k))
     findings = list(flags)
     if v2 <= version or not changed:
         findings.append("need a changed release with a higher version")
@@ -141,7 +183,7 @@ def main() -> int:
         version, hashes, tests, findings, _ = current
         changed = []
         if opts.candidate and not findings:
-            proposed = audit(opts.candidate)
+            proposed = audit(opts.candidate, candidate=True)
             version, hashes, tests, _, _ = proposed
             changed, findings = compare_release(current, proposed)
         print(json.dumps({"ok": not findings, "scope": "static_checks_only",

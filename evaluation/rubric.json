@@ -1,0 +1,36 @@
+{
+  "orders": {
+    "paid_orders": 3,
+    "refund_cents": 6995,
+    "net_cents": 10045
+  },
+  "support": {
+    "local": "2026-12-25 17:20",
+    "due": "2026-12-29 14:10",
+    "utc": "2026-12-29 06:10"
+  },
+  "release": {
+    "cli": "below",
+    "daemon": "unknown",
+    "downgrade": "unknown",
+    "order": "check_original"
+  },
+  "quality": {
+    "old": 2,
+    "new": 4,
+    "regressed": [
+      "A"
+    ],
+    "missing": [
+      "E"
+    ],
+    "accept": false
+  },
+  "python": [
+    "empty",
+    "missing-and-None",
+    "last-order",
+    "zero-and-empty",
+    "iterator-no-mutation"
+  ]
+}

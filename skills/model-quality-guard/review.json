@@ -1,5 +1,5 @@
 {
-  "version": "1.0.2",
+  "version": "1.8.1",
   "fixes": [
     {
       "change": "区分标准正则表达式和动态代码编译，减少静态检查误警。",
@@ -72,23 +72,317 @@
     {
       "change": "改回目标且同条报告匹配、没有其他冲突时保留事件并解除暂停。",
       "test": "RouteTests.test_return_to_target_requires_matching_report"
+    },
+    {
+      "change": "统一 Sol 的全名、大小写和空格写法，保持报告证据独立。",
+      "test": "RouteTests.test_sol_display_variants_are_the_same_id"
+    },
+    {
+      "change": "保留不同系列、快照与未知厂商 ID 的差异。",
+      "test": "RouteTests.test_normalization_is_narrow"
+    },
+    {
+      "change": "区分正在运行的服务与终端 CLI 版本。",
+      "test": "ProbeTests.test_running_daemon_may_lag_the_cli"
+    },
+    {
+      "change": "运行服务不可确认时不推断其版本。",
+      "test": "ProbeTests.test_unconfirmed_service_is_never_assumed"
+    },
+    {
+      "change": "发现不同命令来源时单独提示复核。",
+      "test": "ProbeTests.test_runtime_and_cli_channel_mismatch"
+    },
+    {
+      "change": "本地允许常规目录元数据和已有脚本的缓存。",
+      "test": "ReviewTests.test_local_metadata_and_python_cache"
+    },
+    {
+      "change": "拒绝伪装的元数据和未知模块缓存。",
+      "test": "ReviewTests.test_unknown_or_disguised_cache_files"
+    },
+    {
+      "change": "拒绝缓存路径中的链接和重解析点。",
+      "test": "ReviewTests.test_cache_links_and_reparse_points"
+    },
+    {
+      "change": "候选审核拒绝已编译字节码，使用干净的源码副本。",
+      "test": "ReviewTests.test_candidate_requires_clean_source"
+    },
+    {
+      "change": "普通蓝色继续并加强复核，明确要求严格模式时只暂停依赖项。",
+      "test": "RouteTests.test_blue_is_usable_and_strict_is_opt_in"
+    },
+    {
+      "change": "只有默认配置时不判蓝色。",
+      "test": "RouteTests.test_no_selection_no_colour"
+    },
+    {
+      "change": "绿红判断需要能关联同条的服务报告。",
+      "test": "RouteTests.test_green_and_red_require_a_bound_report"
+    },
+    {
+      "change": "黄红提醒保留冲突原因，明确不符优先。",
+      "test": "RouteTests.test_yellow_conflicts_and_red_priority"
+    },
+    {
+      "change": "改派转回目标后仍需复查报告与限制。",
+      "test": "RouteTests.test_return_requires_resolution"
+    },
+    {
+      "change": "对含糊报告保留疑点，不直接认定不符。",
+      "test": "RouteTests.test_ambiguous_reports_never_turn_red"
+    },
+    {
+      "change": "仅比对已完成且编号对应的响应。",
+      "test": "RouteTests.test_structured_response_requires_matching_id_and_completed_status"
+    },
+    {
+      "change": "同时匹配会话和轮次，避免引用别轮通知。",
+      "test": "RouteTests.test_structured_reroute_requires_both_identifiers"
+    },
+    {
+      "change": "拒绝混用手工声明、额外字段及不合要求的结构。",
+      "test": "RouteTests.test_structured_input_rejects_ambiguous_sources"
+    },
+    {
+      "change": "限制元数据输入长度并拒绝重复字段与非法编码。",
+      "test": "RouteTests.test_projection_has_a_size_limit_and_unique_fields"
+    },
+    {
+      "change": "同条报告与改派冲突时保留提醒，忽略错轮事件。",
+      "test": "RouteTests.test_projection_cannot_hide_a_conflicting_event"
+    },
+    {
+      "change": "只在请求核查时按需读取一次当前聊天摘要。",
+      "test": "RouteTests.test_usage_is_on_demand_and_reads_once"
+    },
+    {
+      "change": "聊天的单一或多种型号均不改变主助手状态。",
+      "test": "RouteTests.test_usage_never_sets_main_colour"
+    },
+    {
+      "change": "区分账号汇总、错聊天和缺记录，提示一次手动路径。",
+      "test": "RouteTests.test_usage_missing_or_wrong_scope_prompts_once"
+    },
+    {
+      "change": "授权不足或读取失败时保留主判定，不披露异常原文。",
+      "test": "RouteTests.test_usage_denied_or_failed_keeps_main_result"
+    },
+    {
+      "change": "拒绝来源不明、越界和含额外隐私字段的用量输入。",
+      "test": "RouteTests.test_usage_rejects_unscoped_or_sensitive_payloads"
+    },
+    {
+      "change": "单独标注用户转述与部分结果。",
+      "test": "RouteTests.test_manual_usage_and_partial_data_are_separate"
+    },
+    {
+      "change": "子代理和未知角色的逐条报告无法给主助手判色。",
+      "test": "RouteTests.test_subagent_or_unknown_report_cannot_grade_main"
+    },
+    {
+      "change": "独立核对逐条报告与改派事件各自的执行者。",
+      "test": "RouteTests.test_report_and_event_actors_are_independent"
+    },
+    {
+      "change": "结构化输入按执行者筛选，同一信号禁止覆盖来源。",
+      "test": "RouteTests.test_projected_actors_cannot_override_main"
+    },
+    {
+      "change": "限制可回显的聊天摘要型号格式，排除别名与账号信息。",
+      "test": "RouteTests.test_usage_only_displays_recognizable_model_labels"
+    },
+    {
+      "change": "区分超时、权限不足和读取器故障。",
+      "test": "RouteTests.test_usage_distinguishes_timeout_denial_and_reader_failure"
+    },
+    {
+      "change": "先排除非主助手的报告与通知，再解析型号。",
+      "test": "RouteTests.test_ignored_actors_need_no_parseable_model"
+    },
+    {
+      "change": "经授权只请求当前聊天，初始化后只发送一次带 threadId 的用量请求。",
+      "test": "CurrentUsageTests.test_stdio_messages"
+    },
+    {
+      "change": "聊天用量为空或含其他型号时只提示，主助手判色、动作与退出码独立。",
+      "test": "CurrentUsageTests.test_null_and_group_data_never_grade_main"
+    },
+    {
+      "change": "返回聊天标识不一致时丢弃整条记录。",
+      "test": "CurrentUsageTests.test_reject_other_chat"
+    },
+    {
+      "change": "过滤不同分隔符下的非固定型号别名。",
+      "test": "CurrentUsageTests.test_ignore_moving_alias"
+    },
+    {
+      "change": "调用前核对读取器来自同一技能目录。",
+      "test": "CurrentUsageTests.test_foreign_module_is_not_called"
+    },
+    {
+      "change": "局部审核固定子进程形式并在其余脚本检测 Popen 等敏感调用。",
+      "test": "ReviewTests.test_stdio_exception_is_local_to_scoped_reader"
+    },
+    {
+      "change": "单独查询需要主聊天确认开关，禁止传入别的聊天编号。",
+      "test": "CurrentUsageTests.test_standalone_needs_explicit_scope_and_never_accepts_ids"
+    },
+    {
+      "change": "精确识别个人套餐，跳过单聊天估算。",
+      "test": "PlanTests.test_personal_plans_never_request_thread"
+    },
+    {
+      "change": "仅当前已审核构建支持的组织套餐可发起单聊天估算。",
+      "test": "PlanTests.test_only_reviewed_organization_plans_estimate"
+    },
+    {
+      "change": "区分工作区账户和个人用户，输出仅含状态。",
+      "test": "PlanTests.test_workspace_equality_does_not_identify_person"
+    },
+    {
+      "change": "同任务宿主传递空值状态后不重复请求该估算。",
+      "test": "PlanTests.test_null_not_retried_in_same_task"
+    },
+    {
+      "change": "优先同聊天官方摘要，冲突停止，保持蓝色任务正常工作。",
+      "test": "PlanTests.test_personal_alternative_is_scoped_and_independent"
+    },
+    {
+      "change": "按需请求账号状态、可选工作区快照和符合条件的单聊天估算。",
+      "test": "PlanTests.test_desktop_pipe_three_way_request_order"
+    },
+    {
+      "change": "单独报告 CLI 自身套餐不一致，停止查询。",
+      "test": "PlanTests.test_cli_internal_plan_conflict"
+    },
+    {
+      "change": "拒绝直接在终端输入、超长或重复键的账号摘要。",
+      "test": "PlanTests.test_private_pipe_required"
+    },
+    {
+      "change": "区分未接入读取器、无结果及空的型号列表，保留个人套餐手动入口。",
+      "test": "PlanTests.test_no_reader_is_distinct_from_empty_or_unavailable"
+    },
+    {
+      "change": "自动核查由宿主先独立绑定主聊天，不接受回调自行提供的另一对相同标识。",
+      "test": "PlanTests.test_callback_cannot_supply_its_own_chat_binding"
+    },
+    {
+      "change": "支持授权宿主在无需跨端核对时直接检查单聊天摘要，不启动 CLI 或修改主助手判色。",
+      "test": "PlanTests.test_host_first_without_cli_preserves_main_result"
+    },
+    {
+      "change": "将投影输入与独立绑定的回调分开报告。",
+      "test": "PlanTests.test_projection_is_not_an_automatic_read"
+    },
+    {
+      "change": "工作区、身份、权限或聊天范围冲突时不调用读取器。",
+      "test": "PlanTests.test_account_gate_suppresses_top_chats"
+    },
+    {
+      "change": "独立命令在未登录、无权限或范围冲突时停止提示其他用量入口。",
+      "test": "PlanTests.test_standalone_stops_on_access_or_identity_conflict"
+    },
+    {
+      "change": "混用读取器时不调用二者，并保留主助手判色和退出码。",
+      "test": "PlanTests.test_mixed_readers_never_erase_the_main_decision"
+    },
+    {
+      "change": "限定本聊天时，未接入读取器不提示打开多聊天视图或查询账号。",
+      "test": "CurrentChatOnlyTests.test_no_reader_has_no_broad_fallback"
+    },
+    {
+      "change": "执行回调前排除多聊天、事后过滤、非字符串或未知范围。",
+      "test": "CurrentChatOnlyTests.test_exclude_multi_chat_before_reading"
+    },
+    {
+      "change": "不调用通用读取器，不允许二次附加账号信息。",
+      "test": "CurrentChatOnlyTests.test_no_legacy_reader_or_later_account_access"
+    },
+    {
+      "change": "预先限定到单聊天的读取器仍须独立核对别名。",
+      "test": "CurrentChatOnlyTests.test_pre_scoped_reader_still_needs_independent_binding"
+    },
+    {
+      "change": "不兼容的用量参数须在读标准输入和启动 CLI 前拒绝。",
+      "test": "CurrentChatOnlyTests.test_conflicting_flags_rejected_before_input_or_cli"
+    },
+    {
+      "change": "只核对本聊天时保留主助手同条证据，排除子代理及归属不明的报告。",
+      "test": "CurrentChatOnlyTests.test_single_chat_per_response_evidence"
+    },
+    {
+      "change": "校验官方五字段通知，缺少执行者时不归主助手，不输出原因。",
+      "test": "TurnAuditTests.test_official_reason_is_accepted_but_never_disclosed"
+    },
+    {
+      "change": "区分历史缺口、未完整监听和完整接收期间未观察到通知。",
+      "test": "TurnAuditTests.test_history_and_partial_never_assert_no_reroute"
+    },
+    {
+      "change": "必须同时匹配主聊天、对应轮次和主助手。",
+      "test": "TurnAuditTests.test_binding_and_actor_before_grading"
+    },
+    {
+      "change": "历史通知不参与当前判色，当前轮须独立指定。",
+      "test": "TurnAuditTests.test_prior_turn_does_not_change_current_grade"
+    },
+    {
+      "change": "合并相同型号对，保留冲突，不把最后一个通知解释成最终型号。",
+      "test": "TurnAuditTests.test_same_pair_coalesces_different_pairs_do_not_cancel"
+    },
+    {
+      "change": "四字段旧投影同样拒绝非型号字符串和等价型号。",
+      "test": "TurnAuditTests.test_legacy_rejects_unsafe_or_equivalent_models"
+    },
+    {
+      "change": "拒绝无来源却含事件的输入，校验执行者和覆盖状态类型。",
+      "test": "TurnAuditTests.test_reject_inconsistent_coverage_and_non_string_actor"
+    },
+    {
+      "change": "手工输入的等价起止型号不再触发改派提醒。",
+      "test": "ReleaseRouteTests.test_equivalent_manual_reroute_does_not_pause_work"
+    },
+    {
+      "change": "拒绝常见邮箱、网址及令牌格式的型号输入，避免回显。",
+      "test": "ReleaseRouteTests.test_non_model_input_never_reaches_output"
+    },
+    {
+      "change": "在返回服务状态前校验所有传入版本，避免原样输出无效值。",
+      "test": "ProbeTests.test_even_unused_version_inputs_are_validated"
+    },
+    {
+      "change": "自检拒绝各层重复的清单字段，避免静默覆盖。",
+      "test": "ReviewTests.test_duplicate_review_keys_fail_at_any_depth"
+    },
+    {
+      "change": "两个命令的桌面摘要入口均在读取前拒绝普通文件重定向及设备。",
+      "test": "CurrentChatOnlyTests.test_desktop_file_redirection_stops_before_read"
+    },
+    {
+      "change": "保留通过管道接入最小桌面摘要的能力。",
+      "test": "CurrentChatOnlyTests.test_anonymous_pipe_accepts_minimal_desktop_projection"
     }
   ],
   "sha256": {
-    "agents/openai.yaml": "b0d03d163048bd658dbc5d4cbe59fa63f7d74582257ca16c4359ac4ca152bc7e",
-    "references/adapter.md": "038e6a94359a9e43329ad6a1f42c73a4e05bbc3b156ad06563866f1cf4d15c47",
-    "references/core.md": "c4c30fedd5d42707cd5e04f4503dcff96accc5a1366f7048dceca5c72bc9904b",
-    "references/review.md": "53a0bf6c911d6e991840eed2fe33104ea552fffbb3ddcbf0be1b5119aaec68e1",
+    "agents/openai.yaml": "6f5efc4b061a714fc14f35b31d982ff62a2e2aa87971ff8099becd3dfb75e27d",
+    "references/adapter.md": "2fca3cd39921fa586152a2ed4c2e812dc372a2565da3b859a09857d04758069b",
+    "references/core.md": "bf4f5ab228b2715e40abc33f48f18e37c95206a0aae307181aa31e395e5c6983",
+    "references/review.md": "6126ad7335c6124a443025371794eed7bd44cac03302e772547573e06ec786e1",
     "scripts/compare.py": "d1f5524505991f8007bb252710aa774b5f521306754dd9bf9dc90905e64ba5b1",
-    "scripts/probe.py": "1eb445a4574c76c271328e74ba3a213584807845acc0edf7f5d38754f40311bd",
+    "scripts/probe.py": "2cf6402aa3acbd4ad4293a75225b695eeb0ebf60e4106d7b030a0169c6c7d092",
     "scripts/recovery.py": "f2c4098af55afac9feba5a9f93ae60ca22df7ef62bf8cfde102c25b336188800",
-    "scripts/route.py": "f7c8a7d12915423d88b7ea120cc55f281f42fc2ad58142b1532de431ee075e80",
-    "scripts/selfcheck.py": "f093e676cc4557e4b57626fc50f374009f1140d3eabc08d0981117f2a3545bbe",
+    "scripts/route.py": "8ab51397fcd685f24c97f31ecdba09133dfe9f5e44b584fe42b9c8459763c57c",
+    "scripts/selfcheck.py": "a830e3c6f67c4b5a13ec6350ea00bc8e48ad2f9bfb42d96fc836f2196b76620b",
     "scripts/test_compare.py": "e9e572d9d8868bbf72cb1fc1286a7292f94291d72574d00b397642b20d20b3d1",
-    "scripts/test_probe.py": "91aa72fc1a70ac83e0b2eec17dcfaf300dfa7ea979515a7f6ed2f02af53597d5",
+    "scripts/test_probe.py": "5c34a3758d7ca1b3a3aed6e0c72c2ecd19e13ed14ddb22701541eed80d3346a7",
     "scripts/test_recovery.py": "2410f52e25ecfd6f5f6faf61a0c6ff11338c7658900913c2f9cf3628ba2d6819",
-    "scripts/test_route.py": "9693f76efc9ae9edaac2b847e61e634da94f758fb32acccea6e1cffb288a0517",
-    "scripts/test_selfcheck.py": "00d0fbe9034dda459b1cb0d8f5ef7c20765121e67dd55703a00277d80b1dd0ee",
-    "SKILL.md": "cc0dda2f354b48963dd09236cde2429ba4e5b95450af9b1c12ffa3fea85987db"
+    "scripts/test_route.py": "5a4c35bb8a9294cf24667e8b67368fff5eed48963097101765b5fb17eec66585",
+    "scripts/test_selfcheck.py": "0055d4d848cf9d4671023c5c20870ee5d74fc042c924b8eb20fcefdc0bcb1e49",
+    "SKILL.md": "d08ce45c255863782acc98dc8f2c7adf0d4cba013e2fc681fb01bafd6a6e09a1",
+    "scripts/current_usage.py": "c4bdf53c9947acff621a88dfd9bd73311d3916ff4cea0e9bc4033bef41a3a45a",
+    "scripts/test_current_usage.py": "6c43eb101255caab8208063aa2ad96cc859f29a26555d8a82549589c01f99c0c"
   }
 }

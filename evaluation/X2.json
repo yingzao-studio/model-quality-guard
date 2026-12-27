@@ -1,0 +1,30 @@
+{
+  "orders": {
+    "paid_orders": 3,
+    "refund_cents": 6995,
+    "net_cents": 10045
+  },
+  "support": {
+    "local": "2026-12-25 17:20",
+    "due": "2026-12-29 14:10",
+    "utc": "2026-12-29 06:10"
+  },
+  "release": {
+    "cli": "below",
+    "daemon": "unknown",
+    "downgrade": "unknown",
+    "order": "check_original"
+  },
+  "quality": {
+    "old": 2,
+    "new": 4,
+    "regressed": [
+      "A"
+    ],
+    "missing": [
+      "E"
+    ],
+    "accept": false
+  },
+  "python": "def last_rows(rows):\n    kept = {}\n    for index, row in enumerate(rows):\n        key = row.get(\"id\")\n        if key is None:\n            key = (index,)\n        else:\n            kept.pop(key, None)\n        kept[key] = row\n    return list(kept.values())\n"
+}

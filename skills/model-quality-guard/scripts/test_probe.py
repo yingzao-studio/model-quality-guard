@@ -4,6 +4,30 @@ from probe import cli_advice, plan
 
 
 class ProbeTests(unittest.TestCase):
+    def test_running_daemon_may_lag_the_cli(self):
+        info = plan(cli="0.180.0", minimum="0.177.1", web="ok", minimum_verified=True,
+                    daemon_status="running", daemon_cli="0.180.0", app_server="0.169.0")
+        self.assertEqual(info["cli_check"], "meets_supplied_minimum")
+        self.assertEqual(info["runtime_relation"], "server_older")
+        self.assertEqual(info["compatibility"], "unverified")
+        self.assertEqual(info["cli_notice"], "check_running_service")
+
+    def test_unconfirmed_service_is_never_assumed(self):
+        for state in ("stopped", "unknown", "unsupported", "unavailable"):
+            self.assertEqual(plan(cli="0.180.0", daemon_status=state,
+                                  app_server="0.169.0")["runtime_relation"], "unknown")
+        self.assertEqual(plan(cli="0.180.0", daemon_status="running")["runtime_relation"], "unknown")
+
+    def test_runtime_and_cli_channel_mismatch(self):
+        for version, expected in (("1.10.0", "server_newer"), ("1.9.9", "same")):
+            self.assertEqual(plan(cli="1.9.9", daemon_status="running",
+                                  app_server=version)["runtime_relation"], expected)
+        info = plan(cli="1.2.0", daemon_cli="1.1.0", app_server="1.2.0", daemon_status="running")
+        self.assertEqual(info["runtime_relation"], "cli_source_conflict")
+        self.assertEqual(info["cli_notice"], "check_sources_and_channel")
+        with self.assertRaises(ValueError):
+            plan(cli="1.2.0", daemon_status="fake")
+
     def test_offline_wins(self):
         self.assertEqual(plan(offline=True, web="ok", local="ok")["network"], "offline")
         self.assertEqual(plan(web="failed")["network"], "offline")
@@ -78,3 +102,12 @@ class ProbeTests(unittest.TestCase):
             cli_advice("0.169.0", "0.177.1", "0.180.0", "false", "false")
         with self.assertRaises(ValueError):
             cli_advice("0.169.0", None, None, False, True)
+
+    def test_even_unused_version_inputs_are_validated(self):
+        for opts in (dict(daemon_status="stopped", app_server="private@example.invalid"),
+                     dict(daemon_status="unknown", daemon_cli="not-a-version"),
+                     dict(daemon_status="running", daemon_cli="not-a-version"),
+                     dict(cli="0.169.0", daemon_status="running",
+                          daemon_cli="0.170.0", app_server="private@example.invalid")):
+            with self.subTest(opts=opts), self.assertRaises(ValueError):
+                plan(**opts)
