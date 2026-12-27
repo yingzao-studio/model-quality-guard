@@ -294,7 +294,7 @@ def read_current(desktop=None, prior_null=False):
     try:
         threading.Thread(target=receive, daemon=True).start()
         send({"id": 1, "method": "initialize", "params": {"clientInfo": {
-            "name": "model_quality_guard", "title": "Local chat usage check", "version": "1.6.0"}}})
+            "name": "model_quality_guard", "title": "Local chat usage check", "version": "1.7.0"}}})
         send({"method": "initialized"})
         return query(send, thread, desktop, prior_null)
     finally:

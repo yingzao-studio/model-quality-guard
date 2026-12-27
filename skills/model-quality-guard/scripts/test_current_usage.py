@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import current_usage as adapter
+import route
 from current_usage import project, request_for as request, Unavailable as err
 from route import assess, attach_current_usage
 
@@ -480,3 +481,122 @@ class PlanTests(unittest.TestCase):
             self.assertFalse(result["usage_check"]["top_chats_attempted"])
             result["usage_check"] = None
             self.assertEqual((code, result), (plain_code, plain))
+
+
+class CurrentChatOnlyTests(unittest.TestCase):
+    def test_no_reader_has_no_broad_fallback(self):
+        for prompted in (False, True):
+            code, result = assess("6.3 Astra", selected="6.3 Astra", current_chat_only=True,
+                                  usage_prompted=prompted)
+            info = result["usage_check"]
+            self.assertEqual((info["policy"], info["status"]), ("current_chat_only", "no_reader"))
+            self.assertFalse(info["top_chats_attempted"])
+            self.assertEqual(info["cli_analytics"], "excluded_multi_chat")
+            self.assertEqual(info["models"], [])
+            self.assertEqual(bool(info["hint"]), not prompted)
+            for term in ("Top chats", "Analytics", "View usage", "/usage"):
+                self.assertNotIn(term, info["hint"] or "")
+            self.assertEqual((code, result["action"], result["evidence_status"]),
+                             (0, "continue_with_review", "blue"))
+
+    def test_exclude_multi_chat_before_reading(self):
+        for scope in ("cli_analytics", "multi_chat", "unknown", "filter_after_read", None, True, mock.ANY):
+            reader = mock.Mock(return_value=dict(source="top_chats", chat="A", models=["6.2 Astra"]))
+            code, result = assess("6.3 Astra", selected="6.3 Astra", current_chat_only=True,
+                                  check_usage=True, reader_scope=scope, expected_chat="A",
+                                  top_chats_reader=reader)
+            reader.assert_not_called()
+            info = result["usage_check"]
+            self.assertEqual((code, info["status"], info["models"]), (0, "scope_blocked", []))
+            self.assertFalse(info["top_chats_attempted"])
+
+    def test_no_legacy_reader_or_later_account_access(self):
+        for direct in (None, mock.Mock()):
+            legacy = mock.Mock()
+            _, result = assess("6.3 Astra", current_chat_only=True, usage_reader=legacy,
+                               reader_scope="single_chat", expected_chat="A", top_chats_reader=direct)
+            legacy.assert_not_called()
+            if direct:
+                direct.assert_not_called()
+            self.assertEqual(result["usage_check"]["status"], "scope_blocked")
+            snapshot = json.dumps(result)
+            stream, later = mock.Mock(), mock.Mock()
+            with mock.patch.object(adapter, "check") as check:
+                attach_current_usage(result, prompted=False, desktop_input=stream,
+                                     top_chats_reader=later, expected_chat="A")
+            check.assert_not_called()
+            later.assert_not_called()
+            self.assertEqual(stream.mock_calls, [])
+            self.assertEqual(json.dumps(result), snapshot)
+
+    def test_pre_scoped_reader_still_needs_independent_binding(self):
+        for expected, returned, status, attempts in (
+                (None, "local", "unbound_chat", 0), ("local", "different", "other_chat", 1),
+                ("local", "local", "available", 1)):
+            reader = mock.Mock(return_value=dict(source="top_chats", chat=returned, models=["6.2 Astra"]))
+            code, result = assess("6.3 Astra", current_chat_only=True, selected="6.3 Astra",
+                                  expected_chat=expected, top_chats_reader=reader, reader_scope="single_chat")
+            info = result["usage_check"]
+            self.assertEqual((reader.call_count, info["status"]), (attempts, status))
+            self.assertEqual(info["models"], ["gpt-6.2-astra"] if status == "available" else [])
+            self.assertNotIn("local", json.dumps(info))
+            self.assertNotIn("Analytics", info["hint"] or "")
+            self.assertEqual((code, result["evidence_status"], result["backend_route"]), (0, "blue", "unverified"))
+
+    def test_no_promotion_on_missing_or_denied_usage(self):
+        for opts in ({}, dict(configured="6.3 Astra"), dict(selected="6.3 Astra", strict=True),
+                     dict(blocked=True), dict(selected="6.3 Astra", rerouted_from="6.3 Astra",
+                                              rerouted_to="6.2 Astra", same_turn=True),
+                     dict(reported="6.2 Astra", same_request=True, source="response"),
+                     dict(reported="6.3 Astra", same_request=True, source="response")):
+            before = assess("6.3 Astra", **opts)
+            reader = mock.Mock(side_effect=PermissionError("private"))
+            code, result = assess("6.3 Astra", current_chat_only=True, **opts, expected_chat="A",
+                                  top_chats_reader=reader, reader_scope="single_chat")
+            reader.assert_called_once_with()
+            info = result["usage_check"]
+            self.assertEqual(info["status"], "denied")
+            self.assertNotIn("private", json.dumps(info))
+            self.assertNotIn("Top chats", info["hint"] or "")
+            result["usage_check"] = None
+            self.assertEqual(before, (code, result))
+
+    def test_conflicting_flags_rejected_before_input_or_cli(self):
+        for flags in (["--usage-stdin"], ["--current-usage"], ["--current-usage", "--desktop-stdin"],
+                      ["--desktop-stdin"], ["--prior-null"]):
+            args = ["route", "--target", "6.3 Astra", "--current-chat-only"] + flags
+            with mock.patch.object(route.sys, "argv", args), mock.patch.object(route.sys, "stdin") as stream, \
+                 mock.patch.object(route.sys, "stderr", io.StringIO()), mock.patch.object(adapter, "check") as cli:
+                with self.assertRaises(SystemExit) as caught:
+                    route.main()
+                self.assertEqual(caught.exception.code, 2)
+                cli.assert_not_called()
+                self.assertEqual(stream.mock_calls, [])
+
+    def test_scoped_cli_never_opens_account_or_promotes_choice(self):
+        args = ["route", "--target", "6.3 Astra", "--selected", "6.3 Astra", "--current-chat-only"]
+        with mock.patch.object(route.sys, "argv", args), mock.patch.object(adapter, "check") as cli, \
+             mock.patch("builtins.print") as output:
+            self.assertEqual(route.main(), 0)
+            result = json.loads(output.call_args.args[0])
+        cli.assert_not_called()
+        self.assertEqual((result["evidence_status"], result["report_relation"]), ("blue", "unknown"))
+        self.assertEqual(result["usage_check"]["cli_analytics"], "excluded_multi_chat")
+
+    def test_single_chat_per_response_evidence(self):
+        args = ["route", "--target", "6.3 Astra", "--selected", "6.3 Astra",
+                "--current-chat-only", "--evidence-stdin"]
+        for actor, key, code, colour in (("main", "local", 4, "red"), ("subagent", "local", 0, "blue"),
+                                          ("unknown", "local", 0, "blue"), ("main", "other", 0, "blue")):
+            data = {"expected": {"responseId": "local"},
+                    "response": {"id": key, "object": "response", "status": "completed",
+                                 "model": "6.2 Astra", "actor": actor}}
+            with mock.patch.object(route.sys, "argv", args), mock.patch.object(route.sys, "stdin") as stream, \
+                 mock.patch.object(adapter, "check") as cli, mock.patch("builtins.print") as output:
+                stream.buffer = io.BytesIO(json.dumps(data).encode())
+                self.assertEqual(route.main(), code)
+                result = json.loads(output.call_args.args[0])
+            cli.assert_not_called()
+            self.assertEqual((result["evidence_status"], result["backend_route"]), (colour, "unverified"))
+            self.assertEqual(result["usage_check"]["policy"], "current_chat_only")
+            self.assertNotIn("local", json.dumps(result))

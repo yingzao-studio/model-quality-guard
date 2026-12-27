@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0",
+  "version": "1.7.0",
   "fixes": [
     {
       "change": "区分标准正则表达式和动态代码编译，减少静态检查误警。",
@@ -288,25 +288,49 @@
     {
       "change": "混用读取器时不调用二者，并保留主助手判色和退出码。",
       "test": "PlanTests.test_mixed_readers_never_erase_the_main_decision"
+    },
+    {
+      "change": "限定本聊天时，未接入读取器不提示打开多聊天视图或查询账号。",
+      "test": "CurrentChatOnlyTests.test_no_reader_has_no_broad_fallback"
+    },
+    {
+      "change": "执行回调前排除多聊天、事后过滤、非字符串或未知范围。",
+      "test": "CurrentChatOnlyTests.test_exclude_multi_chat_before_reading"
+    },
+    {
+      "change": "不调用通用读取器，不允许二次附加账号信息。",
+      "test": "CurrentChatOnlyTests.test_no_legacy_reader_or_later_account_access"
+    },
+    {
+      "change": "预先限定到单聊天的读取器仍须独立核对别名。",
+      "test": "CurrentChatOnlyTests.test_pre_scoped_reader_still_needs_independent_binding"
+    },
+    {
+      "change": "不兼容的用量参数须在读标准输入和启动 CLI 前拒绝。",
+      "test": "CurrentChatOnlyTests.test_conflicting_flags_rejected_before_input_or_cli"
+    },
+    {
+      "change": "只核对本聊天时保留主助手同条证据，排除子代理及归属不明的报告。",
+      "test": "CurrentChatOnlyTests.test_single_chat_per_response_evidence"
     }
   ],
   "sha256": {
     "agents/openai.yaml": "6f5efc4b061a714fc14f35b31d982ff62a2e2aa87971ff8099becd3dfb75e27d",
-    "references/adapter.md": "7d2e54b040b02985c4479904f993378e60e98b31bbca97eb698f47bf86e47a0f",
-    "references/core.md": "b7f8c50666584ff58d6bcefc1f32c6177be9e115a37e2f337022ea0c7cf8fc41",
+    "references/adapter.md": "e455c68af124d3a4d045e99cf43d381243a02ba6dcfa822e13e0d64a0828e815",
+    "references/core.md": "e62f94e2641e8aa3e7ba499501f472b0b7dd3d3210c6886fea61cb6a86737000",
     "references/review.md": "72cb201b77af27b411d06fb5c60e497d6786986e674d4ad67775fdd8fe0174d4",
     "scripts/compare.py": "d1f5524505991f8007bb252710aa774b5f521306754dd9bf9dc90905e64ba5b1",
     "scripts/probe.py": "9f03d14c7e619c6d71b2753803454843458e863c730235e6e46870c855c4290b",
     "scripts/recovery.py": "f2c4098af55afac9feba5a9f93ae60ca22df7ef62bf8cfde102c25b336188800",
-    "scripts/route.py": "1278dccc5b759f209f09648aec3b68a005ce1f74a0898aee1d860efdd5bfc72c",
+    "scripts/route.py": "17670fcf88b761cf49b06ea725a69d851ab2b796a86016982e137dcc319c0bb9",
     "scripts/selfcheck.py": "fbd6e40f488b20dd64d6105dd723c320642cdb571acebba39be1dccaa94e737b",
     "scripts/test_compare.py": "e9e572d9d8868bbf72cb1fc1286a7292f94291d72574d00b397642b20d20b3d1",
     "scripts/test_probe.py": "8e743bcfb4e91840ebdc8137d214a41eefa3d54522c6ab72a68907155c9ce6bc",
     "scripts/test_recovery.py": "2410f52e25ecfd6f5f6faf61a0c6ff11338c7658900913c2f9cf3628ba2d6819",
     "scripts/test_route.py": "ed3ab79d690443f3504640ed0436e488fd38bb54b9856454c052a61b5c095104",
     "scripts/test_selfcheck.py": "9dc37ea0049058847ef66f261a06a2cc9a1002579a723a0d2bc860ba1036486b",
-    "SKILL.md": "409e90868fc4a027a3fd44c831c0ea4d3aac84f20957edd22ab2007fa47a7c1d",
-    "scripts/current_usage.py": "ecb6219b38cdd9331e18f5a046d6f5e472c82d44f0fc9c4f62a1385bcc29d8b2",
-    "scripts/test_current_usage.py": "4e403b33ffa732a6221401a27038761f4f47c4a41c5edbaada3572457fd27095"
+    "SKILL.md": "c5d1e26e6003926dba6cc39311eb16a9cc2347564ee18f10e2cc846ed9eed9d6",
+    "scripts/current_usage.py": "a8d237c9a699f7f607e762fe62168ea0c22054dc24d335702533a5a943a0e785",
+    "scripts/test_current_usage.py": "d03f5fd9af82c293bff1df5f9a16c8446deca29ec25f7b9bbad1ca21162575c9"
   }
 }

@@ -110,6 +110,20 @@ def usage_result(status, models, prompted, attempted):
     }
 
 
+def single_chat_usage(reader, scope, alias, legacy, prompted):
+    """Check collection scope before calling any reader. Never fall back to a list."""
+    allowed = type(scope) is str and scope == "single_chat"
+    if legacy is not None or (reader is not None and not allowed):
+        info = usage_result("scope_blocked", [], True, False)
+    else:
+        info = read_usage(reader, True, scoped=True, expected_chat=alias)
+    info.update(policy="current_chat_only", cli_analytics="excluded_multi_chat")
+    if not prompted and info["status"] != "available":
+        info["hint"] = ("仅核对本聊天。未取得完整的单聊天型号明细，未打开多聊天视图。"
+                        "缺少明细不能证明改派或降档。")
+    return info
+
+
 def label(value: str) -> str:
     """Normalize supported GPT display names. Keep other IDs opaque and case-sensitive."""
     if not isinstance(value, str):
@@ -256,8 +270,9 @@ def assess(target: str, *, configured: str | None = None,
            evidence: dict | None = None, report_actor: str | None = None,
            reroute_actor: str | None = None, check_usage: bool = False,
            usage_reader=None, usage_prompted: bool = False,
-           top_chats_reader=None, expected_chat: str | None = None) -> tuple[int, dict]:
-    flags = (same_request, strict, blocked, same_turn, check_usage, usage_prompted)
+           top_chats_reader=None, expected_chat: str | None = None,
+           current_chat_only: bool = False, reader_scope: str | None = None) -> tuple[int, dict]:
+    flags = (same_request, strict, blocked, same_turn, check_usage, usage_prompted, current_chat_only)
     if not all(isinstance(flag, bool) for flag in flags):
         raise ValueError("confirmation flags must be boolean")
     goal = label(target)
@@ -303,7 +318,10 @@ def assess(target: str, *, configured: str | None = None,
         report, seen, choice, planned, event, blocked, strict)
     # Compute the main decision before consulting any aggregate. No feedback path.
     usage = None
-    if check_usage:
+    if current_chat_only or (check_usage and reader_scope is not None):
+        usage = single_chat_usage(top_chats_reader, reader_scope, expected_chat,
+                                  usage_reader, usage_prompted)
+    elif check_usage:
         scoped = top_chats_reader is not None or expected_chat is not None
         if scoped and usage_reader is not None:
             usage = usage_result("invalid", [], usage_prompted, False)
@@ -327,6 +345,8 @@ def assess(target: str, *, configured: str | None = None,
 def attach_current_usage(result, *, prompted, desktop_input=None, prior_null=False,
                          top_chats_reader=None, expected_chat=None):
     """Use only after the host verified the current main chat and authorized CLI context."""
+    if (result.get("usage_check") or {}).get("policy") == "current_chat_only":
+        return
     try:
         # Python -I excludes the skill directory. Only load the reviewed sibling.
         folder = Path(__file__).resolve().parent
@@ -410,6 +430,8 @@ def main() -> int:
                         help="explicit service limit, unavailable model or fallback warning")
     parser.add_argument("--report-actor", choices=ACTORS, help="origin of a manual per-response report")
     parser.add_argument("--reroute-actor", choices=ACTORS, help="origin of a manual reroute notice")
+    parser.add_argument("--current-chat-only", action="store_true",
+                        help="use only pre-scoped evidence, exclude CLI analytics and account queries")
     parser.add_argument("--check-usage", action="store_true", help="show fallback if no chat usage reader")
     parser.add_argument("--usage-prompted", action="store_true", help="already prompted during this task")
     parser.add_argument("--desktop-stdin", action="store_true",
@@ -427,6 +449,8 @@ def main() -> int:
     current = args.pop("current_usage")
     desktop = args.pop("desktop_stdin")
     prior = args.pop("prior_null")
+    if args["current_chat_only"] and (current or desktop or prior or args["usage_stdin"]):
+        parser.error("current-chat-only excludes account queries, estimates and usage input")
     if (desktop or prior) and not current:
         parser.error("desktop and prior-null options require --current-usage")
     if current and args["check_usage"]:
