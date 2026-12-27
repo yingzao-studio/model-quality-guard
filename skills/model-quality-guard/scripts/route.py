@@ -297,7 +297,8 @@ def assess(target: str, *, configured: str | None = None,
     }
 
 
-def attach_current_usage(result, *, prompted):
+def attach_current_usage(result, *, prompted, desktop_input=None, prior_null=False,
+                         top_chats_reader=None):
     """Use only after the host verified the current main chat and authorized CLI context."""
     try:
         # Python -I excludes the skill directory. Only load the reviewed sibling.
@@ -309,12 +310,30 @@ def attach_current_usage(result, *, prompted):
             sys.path.pop(0)
         if Path(current_usage.__file__).resolve() != folder / "current_usage.py":
             raise ImportError("unexpected reader path")
-        info = current_usage.check()
+        info = current_usage.check(desktop_input=desktop_input, prior_null=prior_null)
     except Exception:
         info = {"status": "reader_error", "models": [], "scope": None,
                 "downgrade_inference": "none"}
     status = info["status"]
+    alternate = {"personal_plan", "unknown_plan", "plan_not_listed", "prior_null",
+                 "thread_usage_null", "no_model_breakdown"}
+    if top_chats_reader is not None and status in alternate:
+        # The host owns the authorized, pre-scoped callback. It cannot set the main grade.
+        extra = read_usage(top_chats_reader, prompted)
+        info["alternative_status"] = extra["status"]
+        if extra["status"] in ("available", "partial"):
+            info["estimate_status"] = status
+            info.update(extra, source="host.top_chats")
+            status = info["status"]
     details = {
+        "personal_plan": "个人套餐已跳过 CLI 单聊天估算。",
+        "unknown_plan": "套餐未知，跳过估算。",
+        "plan_not_listed": "此构建未列出该套餐的估算支持。",
+        "prior_null": "本任务此前已返回空值，不重复查询。",
+        "account_conflict": "用量账户、用户或套餐存在冲突，停止核查，不切换登录。",
+        "workspace_unverified": "工作区证据不完整，已停止用量核查。",
+        "invalid_desktop": "桌面端摘要不符合约定，已停止用量核查。",
+        "no_chatgpt_session": "未确认当前 ChatGPT 登录，不自动登录。",
         "thread_usage_null": "threadUsage 为 null，无法区分权限不足和记录不可用。请核对聊天所属工作区，勿换号。",
         "thread_usage_missing": "响应缺少 threadUsage 字段，请核对协议版本。",
         "thread_mismatch": "返回的聊天不符，已丢弃。",
@@ -324,8 +343,15 @@ def attach_current_usage(result, *, prompted):
         "recheck_cli_and_schema": "CLI 文件有变化，需重新核对签名与协议。",
         "partial": "仅显示可识别的部分型号。",
     }
+    hint = USAGE_HINT
+    if status == "personal_plan":
+        hint = ("优先看 Codex → Settings → Usage & billing → Analytics → Top chats，若可用仅展开本聊天。"
+                "整段统计可能包含子代理，无法确认本条执行型号。")
+    if status in {"account_conflict", "workspace_unverified", "invalid_desktop",
+                  "no_chatgpt_session", "thread_mismatch"}:
+        hint = ""
     info["hint"] = None if prompted or status == "available" else (
-        details.get(status, "本次无法核实当前聊天用量。") + USAGE_HINT)
+        details.get(status, "本次无法核实当前聊天用量。") + hint)
     result["usage_check"] = info
 
 
@@ -350,6 +376,10 @@ def main() -> int:
     parser.add_argument("--reroute-actor", choices=ACTORS, help="origin of a manual reroute notice")
     parser.add_argument("--check-usage", action="store_true", help="show fallback if no chat usage reader")
     parser.add_argument("--usage-prompted", action="store_true", help="already prompted during this task")
+    parser.add_argument("--desktop-stdin", action="store_true",
+                        help="compare an authorized host projection from a private pipe")
+    parser.add_argument("--prior-null", action="store_true",
+                        help="skip a repeated estimate after a null for this chat and context")
     input_mode = parser.add_mutually_exclusive_group()
     input_mode.add_argument("--evidence-stdin", action="store_true",
                             help="read projected per-response evidence from stdin, up to 8192 bytes")
@@ -359,6 +389,10 @@ def main() -> int:
                             help="host confirms own authorized current main chat, read it once via Codex")
     args = vars(parser.parse_args())
     current = args.pop("current_usage")
+    desktop = args.pop("desktop_stdin")
+    prior = args.pop("prior_null")
+    if (desktop or prior) and not current:
+        parser.error("desktop and prior-null options require --current-usage")
     if current and args["check_usage"]:
         parser.error("choose one usage mode")
     if args.pop("usage_stdin"):
@@ -371,7 +405,8 @@ def main() -> int:
     except ValueError as exc:
         parser.error(str(exc))
     if current:
-        attach_current_usage(result, prompted=args["usage_prompted"])
+        attach_current_usage(result, prompted=args["usage_prompted"], prior_null=prior,
+                             desktop_input=sys.stdin.buffer if desktop else None)
     print(json.dumps(result, ensure_ascii=True))
     return code
 

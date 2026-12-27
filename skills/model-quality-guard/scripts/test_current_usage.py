@@ -78,6 +78,7 @@ class CurrentUsageTests(unittest.TestCase):
         fake = mock.Mock()
         fake.stdin = Pipe()
         fake.stdout = io.BytesIO(b'{"id":1,"result":{}}\n{"method":"ignored"}\n' +
+            b'{"id":3,"result":{"account":{"type":"chatgpt","planType":"business"}}}\n' +
             json.dumps({"id": 2, "result": reply("gpt-6.3-astra")}).encode() + b"\n")
         with mock.patch.object(adapter, "checked_cli", return_value="fake.exe"), \
              mock.patch.object(adapter, "os", mock.Mock(environ={"CODEX_THREAD_ID": CHAT})), \
@@ -85,7 +86,7 @@ class CurrentUsageTests(unittest.TestCase):
             self.assertEqual(read()["models"], ["gpt-6.3-astra"])
             popen.assert_called_once()
         self.assertEqual([i["method"] for i in fake.stdin.requests],
-                         ["initialize", "initialized", "account/usage/read"])
+                         ["initialize", "initialized", "account/read", "account/usage/read"])
         self.assertEqual(fake.stdin.requests[-1], request(CHAT))
 
     def test_never_bypass_proxy(self):
@@ -180,3 +181,183 @@ class CurrentUsageTests(unittest.TestCase):
             row = json.loads(output.call_args.args[0])
             self.assertEqual(row["status"], "thread_usage_null")
             self.assertIn("View usage", row["hint"])
+
+
+def desktop(**overrides):
+    row = dict(accountId="example-space", userId=None, bound=True, planType="plus",
+               windows=[[300, 123456]])
+    return {**row, **overrides}
+
+
+def simulate(plan="plus", *, snapshot=None, prior=False, account="example-space",
+             mode="chatgpt", usage=None, binding=False, limit_plan=None):
+    messages = []
+
+    def send(msg):
+        messages.append(msg)
+        if msg["method"] == "account/read":
+            return {"userId": "example-user", "account": {"type": mode, "planType": plan,
+                    "email": "hide@example.invalid", "workspaceName": "hidden title"}}
+        if msg["method"] == "account/rateLimits/read":
+            return {"accountId": account, "ordinaryUsageAllowed": binding,
+                    "rateLimits": {"planType": limit_plan or plan, "primary": {"windowDurationMins": 300,
+                                   "resetsAt": 123456}}}
+        if msg["method"] == "account/usage/read":
+            return usage if usage is not None else reply("gpt-6.2-astra")
+        raise AssertionError("unexpected method")
+
+    return adapter.query(send, CHAT, snapshot, prior), messages
+
+
+class PlanTests(unittest.TestCase):
+    def test_personal_plans_never_request_thread(self):
+        for plan in ("free", "go", "plus", "pro", "prolite", "promax"):
+            out, messages = simulate(plan)
+            self.assertEqual(out["status"], "personal_plan")
+            self.assertEqual(out["account_check"]["plan_family"], "personal")
+            self.assertEqual(messages, [{"id": 3, "method": "account/read",
+                                         "params": {"refreshToken": False}}])
+            self.assertFalse(out["thread_requested"])
+
+    def test_unknown_or_unlisted_plans_skip(self):
+        for plan in ("team", "enterprise", "edu", "edu_plus", "self_serve_business_prolite",
+                     "unknown", "pro_future", "business2", None, False, [], "Business"):
+            out, messages = simulate(plan)
+            self.assertEqual(len(messages), 1)
+            self.assertFalse(out["thread_requested"])
+            self.assertNotIn("pro_future", json.dumps(out))
+
+    def test_only_reviewed_organization_plans_estimate(self):
+        for plan in ("business", "ent26", "enterprise_cbp_usage_based", "enterprise_cbp_automation"):
+            out, msgs = simulate(plan)
+            self.assertEqual(len(msgs), 2)
+            self.assertEqual(msgs[-1], request(CHAT))
+            self.assertTrue(out["thread_requested"])
+            self.assertEqual(out["status"], "available")
+
+    def test_workspace_equality_does_not_identify_person(self):
+        out, msgs = simulate(snapshot=desktop())
+        self.assertEqual(msgs[1], {"id": 4, "method": "account/rateLimits/read",
+                         "params": {"excludeResetCreditDetails": True, "supportsLunaReserve": False}})
+        self.assertEqual(len(msgs), 2)
+        info = out["account_check"]
+        self.assertEqual((info["workspace"], info["user"]), ("match", "unknown"))
+        self.assertEqual(info["reset_windows"], "match")
+        self.assertEqual(info["plan_relation"], "match")
+        for secret in ("example-space", "example-user", "hide@", "hidden title", "123456", CHAT):
+            self.assertNotIn(secret, json.dumps(out))
+
+    def test_same_plan_and_resets_cannot_override_conflicts(self):
+        for override in ({"accountId": "another-space"}, {"userId": "another-user"}):
+            out, msgs = simulate("business", snapshot=desktop(planType="business", **override))
+            self.assertEqual(out["status"], "account_conflict")
+            self.assertEqual([m["method"] for m in msgs], ["account/read"] if "userId" in override
+                             else ["account/read", "account/rateLimits/read"])
+            self.assertFalse(out["thread_requested"])
+
+    def test_missing_unbound_and_plan_mismatch(self):
+        for row, account, binding, count in (
+                (desktop(accountId=None), None, False, 1),
+                (desktop(bound=False), "example-space", False, 1),
+                (desktop(), None, False, 2),
+                (desktop(), "example-space", None, 2)):
+            row["planType"] = "business"
+            out, msgs = simulate("business", snapshot=row, account=account, binding=binding)
+            self.assertFalse(out["thread_requested"])
+            self.assertEqual(len(msgs), count)
+            self.assertEqual(out["status"], "workspace_unverified")
+            self.assertEqual(out["account_check"]["workspace"], "unknown")
+        out, msgs = simulate("business", snapshot=desktop())
+        self.assertEqual((out["status"], len(msgs)), ("account_conflict", 1))
+        self.assertEqual(out["account_check"]["plan_relation"], "different")
+
+    def test_cli_internal_plan_conflict(self):
+        out, msgs = simulate("business", snapshot=desktop(planType="business"), limit_plan="plus")
+        self.assertEqual((out["status"], len(msgs)), ("account_conflict", 2))
+        self.assertEqual(out["account_check"]["cli_snapshot_plan_relation"], "different")
+        self.assertFalse(out["thread_requested"])
+
+    def test_window_difference_is_context_only(self):
+        snap = desktop(planType="business", userId="example-user", windows=[[300, 111111]])
+        out, msgs = simulate("business", snapshot=snap)
+        self.assertEqual(out["account_check"]["reset_windows"], "different")
+        self.assertEqual(out["account_check"]["user"], "match")
+        self.assertEqual(len(msgs), 3)
+        self.assertEqual(msgs[2], request(CHAT))
+
+    def test_null_not_retried_in_same_task(self):
+        first, msgs = simulate("business", usage={"threadUsage": None})
+        self.assertEqual(first["status"], "thread_usage_null")
+        self.assertEqual(len(msgs), 2)
+        again, msgs = simulate("business", prior=True)
+        self.assertEqual(again["status"], "prior_null")
+        self.assertFalse(again["thread_requested"])
+        self.assertEqual(len(msgs), 1)
+
+    def test_no_other_provider_or_implicit_login(self):
+        for mode in ("apiKey", "amazonBedrock", None):
+            out, msgs = simulate(snapshot=desktop(), mode=mode)
+            self.assertEqual((out["status"], len(msgs)), ("no_chatgpt_session", 1))
+
+    def test_invalid_projection_never_contacts_cli(self):
+        for obj in (desktop(email="do-not-return"), desktop(bound="yes"),
+                    desktop(accountId=""), desktop(windows=[[True, 1]]), {}, [], None):
+            with mock.patch.object(adapter, "read_current") as reader:
+                out = adapter.check(desktop_input=io.BytesIO(json.dumps(obj).encode()))
+                self.assertEqual(out["status"], "invalid_desktop")
+                self.assertNotIn("do-not-return", json.dumps(out))
+                reader.assert_not_called()
+
+    def test_personal_alternative_is_scoped_and_independent(self):
+        for source, count in (("personal_plan", 1), ("account_conflict", 0)):
+            info, _ = simulate(snapshot=desktop(accountId="example-space" if count else "other"))
+            self.assertEqual(info["status"], source)
+            reader = mock.Mock(return_value={"source": "top_chats", "expectedChat": "A",
+                              "chat": "A", "models": ["6.2 Astra"]})
+            code, result = assess("6.3 Astra", selected="6.3 Astra")
+            with mock.patch.object(adapter, "check", return_value=info):
+                attach_current_usage(result, prompted=False, top_chats_reader=reader)
+            self.assertEqual((code, result["evidence_status"]), (0, "blue"))
+            self.assertEqual(reader.call_count, count)
+            self.assertEqual(result["usage_check"]["models"], ["gpt-6.2-astra"] if count else [])
+
+    def test_desktop_pipe_three_way_request_order(self):
+        for plan in ("business", "plus"):
+            frames = [(1, {}), (3, {"account": {"type": "chatgpt", "planType": plan}}),
+                      (4, {"accountId": "example-space", "ordinaryUsageAllowed": False})]
+            if plan == "business":
+                frames.append((2, reply("gpt-6.2-astra")))
+            child = mock.Mock()
+            child.stdout = io.BytesIO(b"".join(json.dumps({"id": i, "result": obj}).encode() + b"\n"
+                                               for i, obj in frames))
+            child.stdin = mock.Mock()
+            payload = io.BytesIO(json.dumps(desktop(planType=plan)).encode())
+            with mock.patch.object(adapter, "checked_cli", return_value="fake.exe"), \
+                 mock.patch.object(adapter, "os", mock.Mock(environ={"CODEX_THREAD_ID": CHAT})), \
+                 mock.patch.object(adapter.subprocess, "Popen", return_value=child):
+                out = adapter.check(desktop_input=payload)
+            calls = [json.loads(arg.args[0]) for arg in child.stdin.write.call_args_list]
+            self.assertEqual([m.get("id") for m in calls], [1, None] + [i for i, _ in frames[1:]])
+            self.assertEqual(out["thread_requested"], plan == "business")
+            self.assertEqual(out["account_check"]["workspace"], "match")
+            self.assertNotIn("example-space", json.dumps(out))
+
+    def test_private_pipe_required(self):
+        stream = io.BytesIO(json.dumps(desktop()).encode())
+        stream.isatty = lambda: True
+        for bad in (stream, io.BytesIO(b'{"bound":true,"bound":false}'), io.BytesIO(b"0" * 4097)):
+            with mock.patch.object(adapter, "read_current") as read:
+                self.assertEqual(adapter.check(desktop_input=bad)["status"], "invalid_desktop")
+                read.assert_not_called()
+
+    def test_alternative_does_not_accept_manual_or_other_chat(self):
+        for row in ({"source": "manual", "models": ["6.2 Astra"]},
+                    {"source": "by_model"}, {"source": "top_chats", "expectedChat": "A",
+                    "chat": "B", "models": ["6.2 Astra"]}):
+            code, result = assess("6.3 Astra", selected="6.3 Astra")
+            info, _ = simulate()
+            with mock.patch.object(adapter, "check", return_value=info):
+                attach_current_usage(result, prompted=False, top_chats_reader=lambda: row)
+            self.assertEqual(result["usage_check"]["models"], [])
+            self.assertIn("Top chats", result["usage_check"]["hint"])
+            self.assertEqual((code, result["evidence_status"]), (0, "blue"))

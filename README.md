@@ -33,13 +33,20 @@
 
 > $model-quality-guard 核查当前 Codex 聊天的型号。能只读核对就自动查，无法查询请提示一次。把主助手、子代理和整段聊天的统计分开说明。
 
-先核对主会话的选择、逐条报告与改派通知。用量只查使用者本人已有的授权登录。先独立确认主会话，一旦账号或工作区有冲突就停查。优先用已授权的单聊天只读能力，否则按[接入条件](skills/model-quality-guard/references/adapter.md#核对聊天用量)使用内置 Windows 查询器。无法核实时先看本聊天标题栏的 View usage，或在 Codex 桌面查看 **Settings → Usage & billing → Analytics → Top chats**，若可用，展开当前聊天。只提供型号即可，请隐藏账号、费用与其他聊天。
+**先核对主助手，再按套餐查用量。** 只使用本人已授权的当前登录。核实主聊天后，优先使用可隔离本聊天的官方摘要。若还需识别套餐，内置查询器调用 `account/read`，明确不主动刷新登录。
 
-[OpenAI 用量说明](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex) 说明 Top chats 统计包含整段历史和子代理。Usage history 中的 By model 范围更大。两者都不能确定某一条主回复的执行型号。即便整段只列出另一个型号，也不改变主助手判色。角色不明就保留未知。
+|情形|默认行为|
+|---|---|
+|个人套餐|跳过 CLI 单聊天估算。优先查找获准的 [Top chats](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex) 摘要。无直接工具时仅提示一次可用入口。|
+|本版明确支持的组织套餐|只尝试一次带当前线程标识的估算请求。若为空，同任务复用结果，必要时用 `--prior-null` 抑制再次估算。|
+|其他套餐、新枚举、未知环境|报告未核实，跳过估算。不同 CLI 版本重新核对协议和套餐适用范围。|
+|账号或工作区存在冲突|停止用量核查，不切换登录，不影响主助手的独立判定。|
 
-**1.4 新增**　宿主确认使用者授权和主聊天归属后，`route.py --current-usage` 在原有目标与选择参数上附加一次查询。无目标时可用 `current_usage.py --current-main`。两者择一。只通过已核验构建的 Codex App Server 调用 [account/usage/read](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/app-server-protocol/schema/typescript/v2/GetAccountTokenUsageParams.ts)，请求必须带当前线程 ID。使用 CLI 的当前登录，不要求提供密钥、账号或线程号。只输出脱敏型号与状态，不回退到账户查询。
+> $model-quality-guard 用官方只读方式核对当前桌面端与 CLI 的工作区和用户身份。按套餐选择可用入口，不重复请求空值。蓝色继续工作。
 
-服务可能返回 `threadUsage: null`。权限不足和记录不可用都可能产生空值，不能据此判断用量、登录错误或降档。提示一次，蓝色继续工作。内置路径目前只核验过 Windows 的一个官方 CLI 构建。不同版本先复核文件与协议，其他宿主可用只读回调或脱敏输入。详见[接入示例与限制](skills/model-quality-guard/references/adapter.md#核对聊天用量)。
+**核对两端需要可信的宿主接入。** 只有在获准比对用量范围时，才用私有管道向 `--desktop-stdin` 提供最小桌面摘要。CLI 只比对必要字段，不输出邮箱、标识、额度或费用。相同的用量账户不能证明同一登录人。缺少独立用户标识时报告未知。不能安全取得桌面快照时不声称两端已核对。
+
+[接入条件、命令和字段](skills/model-quality-guard/references/adapter.md#核对聊天用量) · [官方账号字段定义](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/app-server-protocol/schema/typescript/v2/GetAccountResponse.ts)。内置连接器仅核验了 Windows 的一个签名 CLI 构建。其他平台可用授权的宿主回调或手动核查。Top chats 可能包含子代理与历史工作。账号信息、整段用量和 By model 都不能确认主助手本轮的执行型号。
 
 ## 使用边界
 
@@ -71,4 +78,4 @@ python -I -B tools/verify.py
 
 ## English
 
-Copy only `skills/model-quality-guard` into `~/.agents/skills/` and invoke `$model-quality-guard`. For plain chat, paste the English section of the [portable core](skills/model-quality-guard/references/core.md). Review the code before running `python -I -B tools/verify.py` from the repository root. The checks run offline. Optional live checks use only the current user’s authorized CLI session and require a host-verified main chat. A null usage result remains unknown. See the [adapter](skills/model-quality-guard/references/adapter.md#核对聊天用量) for the reviewed Windows build and other host options. Top chats may include subagents and older turns. Chat and account totals never determine a main response's evidence level. Blue permits normal work with review, unless strict mode is requested. Check the evidence_status field for green when a matching response report is required. A selected model, an observed version or a benchmark score cannot prove backend routing or a general improvement in model capability.
+Copy only `skills/model-quality-guard` into `~/.agents/skills/` and invoke `$model-quality-guard`. For plain chat, paste the English section of the [portable core](skills/model-quality-guard/references/core.md). Review the code before running `python -I -B tools/verify.py` from the repository root. The checks run offline. Optional live checks use only the current user’s authorized CLI session and require a host-verified main chat. Personal and unknown plans skip the CLI thread estimate. Compare usage workspace IDs and user IDs separately. Missing identity evidence remains unknown. Never retry a null estimate in the same context. See the [adapter](skills/model-quality-guard/references/adapter.md#核对聊天用量) for the reviewed Windows build and other host options. Top chats may include subagents and older turns. Chat and account totals never determine a main response's evidence level. Blue permits normal work with review, unless strict mode is requested. Check the evidence_status field for green when a matching response report is required. A selected model, an observed version or a benchmark score cannot prove backend routing or a general improvement in model capability.

@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "fixes": [
     {
       "change": "区分标准正则表达式和动态代码编译，减少静态检查误警。",
@@ -228,25 +228,57 @@
     {
       "change": "单独查询需要主聊天确认开关，禁止传入别的聊天编号。",
       "test": "CurrentUsageTests.test_standalone_needs_explicit_scope_and_never_accepts_ids"
+    },
+    {
+      "change": "精确识别个人套餐，跳过单聊天估算。",
+      "test": "PlanTests.test_personal_plans_never_request_thread"
+    },
+    {
+      "change": "仅当前已审核构建支持的组织套餐可发起单聊天估算。",
+      "test": "PlanTests.test_only_reviewed_organization_plans_estimate"
+    },
+    {
+      "change": "区分工作区账户和个人用户，输出仅含状态。",
+      "test": "PlanTests.test_workspace_equality_does_not_identify_person"
+    },
+    {
+      "change": "同任务宿主传递空值状态后不重复请求该估算。",
+      "test": "PlanTests.test_null_not_retried_in_same_task"
+    },
+    {
+      "change": "优先同聊天官方摘要，冲突停止，保持蓝色任务正常工作。",
+      "test": "PlanTests.test_personal_alternative_is_scoped_and_independent"
+    },
+    {
+      "change": "按需请求账号状态、可选工作区快照和符合条件的单聊天估算。",
+      "test": "PlanTests.test_desktop_pipe_three_way_request_order"
+    },
+    {
+      "change": "单独报告 CLI 自身套餐不一致，停止查询。",
+      "test": "PlanTests.test_cli_internal_plan_conflict"
+    },
+    {
+      "change": "拒绝直接在终端输入、超长或重复键的账号摘要。",
+      "test": "PlanTests.test_private_pipe_required"
     }
   ],
   "sha256": {
     "agents/openai.yaml": "6f5efc4b061a714fc14f35b31d982ff62a2e2aa87971ff8099becd3dfb75e27d",
-    "references/adapter.md": "1ad27350f90e8a408dd25367d1943b5aed4c438e407745df52da6cabe9be8f09",
-    "references/core.md": "4732f06f8a4997b7f0cd39e77690852b239c21ae77da417ea8ad1ccb31996daf",
-    "references/review.md": "2c51bbcb025ed7e74a486d8f61751271a64355a939bdc4469ea64ea295e3a88e",
+    "references/adapter.md": "93544c2419ff792936dc7a5fd55d67ec1dc5503ae9ead99ee0ae043c735d789c",
+    "references/core.md": "b7f8c50666584ff58d6bcefc1f32c6177be9e115a37e2f337022ea0c7cf8fc41",
+    "references/review.md": "72cb201b77af27b411d06fb5c60e497d6786986e674d4ad67775fdd8fe0174d4",
     "scripts/compare.py": "d1f5524505991f8007bb252710aa774b5f521306754dd9bf9dc90905e64ba5b1",
     "scripts/probe.py": "9f03d14c7e619c6d71b2753803454843458e863c730235e6e46870c855c4290b",
     "scripts/recovery.py": "f2c4098af55afac9feba5a9f93ae60ca22df7ef62bf8cfde102c25b336188800",
-    "scripts/route.py": "8d9b743fdbff5c2a7914b484245d2f0b6ba767330564dc6604fe6ba9e7a81b73",
+    "scripts/route.py": "d562920a941399cf6953efd1b7b7d45003b91496cfbcbfe06c730a35920e7a57",
     "scripts/selfcheck.py": "fbd6e40f488b20dd64d6105dd723c320642cdb571acebba39be1dccaa94e737b",
     "scripts/test_compare.py": "e9e572d9d8868bbf72cb1fc1286a7292f94291d72574d00b397642b20d20b3d1",
     "scripts/test_probe.py": "8e743bcfb4e91840ebdc8137d214a41eefa3d54522c6ab72a68907155c9ce6bc",
     "scripts/test_recovery.py": "2410f52e25ecfd6f5f6faf61a0c6ff11338c7658900913c2f9cf3628ba2d6819",
     "scripts/test_route.py": "ed3ab79d690443f3504640ed0436e488fd38bb54b9856454c052a61b5c095104",
     "scripts/test_selfcheck.py": "9dc37ea0049058847ef66f261a06a2cc9a1002579a723a0d2bc860ba1036486b",
-    "SKILL.md": "9a8cff0041f8cc9acee0068ddb6a67f686b735976078eb91754a63c955bae08f",
-    "scripts/current_usage.py": "f113115b9580b21ab34f383ab48c32e7a07dbce36a33647242e8cb97fedf4ff8",
-    "scripts/test_current_usage.py": "dda639165ae05e7d6312f11bbd73e587da30ebf5dc9be5c7ab95821c1c53e170"
+    "SKILL.md": "1ccb7b31daa081e2b9b67ce7887d315be93913d864e07cc03d9f999ac170e9a5",
+    "scripts/current_usage.py": "0c6c13ee980675a8f01d4820e15f45bfdf0a34440791fa67552b0d67bbc26948",
+    "scripts/test_current_usage.py": "648b05c4a0d5415493acf0838512b4f8dc9b693840dc3a4de9a2c811bd44842f"
   }
 }
