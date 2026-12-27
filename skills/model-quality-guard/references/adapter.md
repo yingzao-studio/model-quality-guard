@@ -64,18 +64,32 @@
 }
 ```
 
-此例有冲突，预期黄色。已完成且 ID 匹配的响应才参与报告判断。错轮或其他响应按 `ignored` 排除，相等比较无法辨别来源冒充或伪造。脚本不保存或回显临时关联标识，不主动联网或订阅事件。没有可靠来源时明确说实际路由无法验证。
+此例有冲突，预期黄色。已完成且 ID 匹配的响应才参与报告判断。错轮或其他响应按 `ignored` 排除，相等比较无法辨别来源冒充或伪造。本节的元数据比对不保存或回显临时关联标识，不联网或订阅事件。没有可靠来源时明确说实际路由无法验证。
 
 ## 核对聊天用量
 
-仅在核查 Codex 型号、疑似降档或用户要求核对用量时执行。常规任务不触发。离线或用户拒绝访问时跳过外部读取。自动步骤由宿主在本轮执行，脚本只处理提供的最小数据，不后台轮询。
+仅在核查 Codex 型号、疑似降档或用户要求核对用量时执行。常规任务不触发。离线或用户拒绝访问时跳过外部读取。每个使用者只用本人已有的授权登录。不要求共享账号，不读取凭据，不切换登录、组织或工作区，不后台轮询。
 
 1. **先核主助手。** 只读当前聊天的可见元数据。宿主提供 `read_thread` 时限定当前会话，关闭输出和正文预览，先看所选型号，再按需看目标轮次。优先使用可核实的响应与改派证据。工具活动、派生线程或子代理自述不能填入主助手的 `--selected`、`--blocked` 或同条报告。缺少执行者依据就标归属不明。详见 [App Server](https://learn.chatgpt.com/docs/app-server)。
-2. **再查本聊天。** 检查当次已获授权的只读工具是否能隔离本聊天并只取型号。具备时直接读取一次，先独立核对聊天归属，再给出摘要。当前上下文的聊天标识必须独立于被查条目，同名标题不足以确认。只给账户限额、只给 By model、需要枚举其他聊天或没有访问能力时均不调用。不要推测私有接口、扫描日志、读取凭据、截取流量、自动登录或扩大访问。
-3. **不能自动完成时提示一次。** 参考 [OpenAI 官方说明](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex)。在桌面端选择 Codex → Settings → Usage & billing → Analytics → Top chats。若可用，展开当前聊天，必要时按 Credits used 排序。只需提供型号文字或仅保留型号区域的截图，遮住账号、费用、其他聊天和标识。页面缺失或记录不完整时注明未知，继续原任务。不要重复索取截图。
-4. **分别报告。** 主助手给状态、依据和动作。子代理只在能单独识别时列出，不能识别就说“无法拆分”。Top chats 是本设备近期聊天的整段历史，包含子代理，缩短图表日期不会缩小该聊天统计。Usage history → By model 覆盖账户用量。即使只见一个型号、只见其他型号、同时出现多个或没有条目，都不改变主助手颜色、严格模式、提醒或暂停决定。没有可归属的同条证据就不能确认或排除降档。
+2. **确认范围。** 宿主先用独立的主会话上下文核对当前线程 ID 与运行环境中的 `CODEX_THREAD_ID`，只比较，不回显、传参或保存。环境变量或标题本身不能证明主体。仅在本人授权、主会话归属已确认、没有账号或工作区冲突时使用 CLI。账号归属未独立验证时如实标明。共享终端、配置来源可疑、子代理、授权不清或存在明确冲突时跳过。不要读配置秘密、日志或账单来补证。
+3. **只读一次。** 优先使用当前宿主已授权、仅限本聊天的只读摘要，见下方可选接入。否则在满足上述条件且已有可信兼容 CLI 时，自动用下方命令。宿主只提供账户汇总或限额时不要调用它。没有可用方式、调用失败或为空时转第 4 步。不要遍历聊天、推测私有接口、抓取界面、改网络、扩大权限或执行后台重试。
+4. **无法核实时提示一次。** [单聊天查看说明](https://help.openai.com/en/articles/20001478-reviewing-work-and-codex-usage-and-using-personal-analytics-in-chatgpt-desktop)建议在本聊天标题栏查看 View usage。入口不可见时可看 Settings → Usage & billing → Analytics → Top chats。只需型号，隐藏账号、金额、标题及标识。用户不愿手动操作时直接说明缺口，继续任务。若已有另一项获准的本聊天证据，单列来源与结果，不假称接口恢复。
+5. **分别报告。** 主助手给状态、依据和动作。无单独子代理证据时标“无法拆分”。[Top chats](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex) 覆盖整段历史和子代理。By model 是账户统计。单聊天估算也缺逐条角色证据。单一、混合、缺失或不同型号均不得改变主助手的颜色、严格模式、提醒、暂停或退出码。
 
-示例：主助手选中 6.3 Astra，聊天出现 6.3 Astra 与 6.2 Astra。主助手为蓝色，正常工作。6.2 Astra 的归属未知。只有另有子代理证据时才标明由子代理使用。不要为了补齐聊天统计而延误已有的黄红提醒。
+### 内置官方查询
+
+在可信技能目录运行。先看是否有影响任务的主助手告警，勿为用量延迟处理。替换示例中的真实目标与选择，不从目标补造选择。无明确目标时只运行第二行，两个入口择一。
+
+```text
+python -I -B scripts/route.py --target "6.3 Astra" --selected gpt-6.3-astra --current-usage
+python -I -B scripts/current_usage.py --current-main
+```
+
+- 第一行把结果附在 `usage_check`。仅在已独立核对主会话后传 `--current-usage`。不与 `--check-usage`、`--usage-stdin` 或 `--evidence-stdin` 同用。已提醒过用 `--usage-prompted`。第二行独立输出查询状态，0 有可读型号，2 未取得。开关表达宿主的确认，脚本无法自行认证账号或环境变量。
+- 通过官方 [App Server](https://learn.chatgpt.com/docs/app-server) 启动短时标准输入输出子进程。CLI 使用自己的既有会话。初始化后只发一次 [account/usage/read](https://github.com/openai/codex/blob/rust-v0.169.0/codex-rs/app-server-protocol/schema/typescript/v2/GetAccountTokenUsageParams.ts)，必须带当前 `threadId`。精确匹配返回的 `threadUsage.threadId` 才筛选 `groups[].model`。原始响应可能包含费用，适配器不保存或输出这些值。不发模型请求，不访问其他聊天，不省略 ID 退回账户查询。
+- `available` 表示取到型号，`partial` 仅部分可识别。`thread_usage_null` 表示服务返回空值。[0.169.0](https://github.com/openai/codex/blob/d32063f96c2dff1dc96af839b3952abb6acfeda4/codex-rs/app-server/src/request_processors/account_processor.rs#L1356-L1377) 和 [0.180.0](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/request_processors/account_processor.rs#L1414-L1435) 都会合并 403 与 404，不能确定具体原因。核对已可见的工作区信息和刷新时间。新用量可能稍有延迟，只有在后续明确复查时再查，切勿反复换号、重登或升级尝试。
+- `thread_usage_missing` 需核对协议，`thread_mismatch` 丢弃异聊天结果，`no_model_breakdown` 无可识别分组，`access_unavailable` 停在现有授权范围。超时、离线或本机阻止执行都报告未核实。蓝色正常工作。
+- 内置连接器只启用经过签名和默认协议核查的 Windows 官方 CLI 构建（当前清单为 0.169.0 的一个文件摘要）。这仅表示支持查询协议，不能据此判断可用模型。不同文件、平台、非默认配置目录或未审核的代理环境走现有只读回调或手动路径。维护时先核官方发行、可执行文件来源与签名，再在隔离空目录用 `codex app-server generate-json-schema --out <目录>` 确认方法、参数和返回值仍支持单聊天。检查上游是否真的按 ID 隔离，补回归并经审核后才更新允许的摘要。不能因版本号更高就放行或自动安装。
 
 ### 可选接入
 

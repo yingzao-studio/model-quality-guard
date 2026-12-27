@@ -1,6 +1,7 @@
-"""Grade main-response evidence. Optional usage checks use only a supplied host reader."""
+"""Grade main-response evidence. Check aggregate usage separately and only on demand."""
 import argparse
 import json
+from pathlib import Path
 import re
 import sys
 
@@ -13,7 +14,7 @@ MOVING = {"auto", "automatic", "default", "latest", "unknown", "none", "null"}
 SOURCES = ("response", "message", "untrusted")
 ACTORS = ("main", "subagent", "unknown")
 USAGE_MODEL = re.compile(r"(?:gpt-[0-9]|o[1-9]|codex-[a-z0-9])[a-z0-9._-]{0,79}", re.I | re.ASCII)
-USAGE_HINT = ("如需补查，请在 Codex 桌面端打开 Settings → Usage & billing → Analytics → Top chats，"
+USAGE_HINT = ("如需补查，先看本聊天标题栏 View usage。若没有，再看 Settings → Usage & billing → Analytics → Top chats，"
               "若可用，展开当前聊天。只提供型号，隐藏账号、费用和其他聊天。统计含子代理，不能证明单条路由。")
 
 
@@ -296,6 +297,38 @@ def assess(target: str, *, configured: str | None = None,
     }
 
 
+def attach_current_usage(result, *, prompted):
+    """Use only after the host verified the current main chat and authorized CLI context."""
+    try:
+        # Python -I excludes the skill directory. Only load the reviewed sibling.
+        folder = Path(__file__).resolve().parent
+        sys.path.insert(0, str(folder))
+        try:
+            import current_usage
+        finally:
+            sys.path.pop(0)
+        if Path(current_usage.__file__).resolve() != folder / "current_usage.py":
+            raise ImportError("unexpected reader path")
+        info = current_usage.check()
+    except Exception:
+        info = {"status": "reader_error", "models": [], "scope": None,
+                "downgrade_inference": "none"}
+    status = info["status"]
+    details = {
+        "thread_usage_null": "threadUsage 为 null，无法区分权限不足和记录不可用。请核对聊天所属工作区，勿换号。",
+        "thread_usage_missing": "响应缺少 threadUsage 字段，请核对协议版本。",
+        "thread_mismatch": "返回的聊天不符，已丢弃。",
+        "no_model_breakdown": "当前聊天未提供可识别的型号分组。",
+        "no_current_thread": "没有可用的当前聊天标识。",
+        "access_unavailable": "当前登录没有可用的访问权限。",
+        "recheck_cli_and_schema": "CLI 文件有变化，需重新核对签名与协议。",
+        "partial": "仅显示可识别的部分型号。",
+    }
+    info["hint"] = None if prompted or status == "available" else (
+        details.get(status, "本次无法核实当前聊天用量。") + USAGE_HINT)
+    result["usage_check"] = info
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--target", required=True, help="exact target, e.g. '6.3 Astra'")
@@ -322,7 +355,12 @@ def main() -> int:
                             help="read projected per-response evidence from stdin, up to 8192 bytes")
     input_mode.add_argument("--usage-stdin", action="store_true",
                             help="read one projected chat summary from stdin, up to 8192 bytes")
+    input_mode.add_argument("--current-usage", action="store_true",
+                            help="host confirms own authorized current main chat, read it once via Codex")
     args = vars(parser.parse_args())
+    current = args.pop("current_usage")
+    if current and args["check_usage"]:
+        parser.error("choose one usage mode")
     if args.pop("usage_stdin"):
         args["check_usage"] = True
         args["usage_reader"] = lambda: parse_evidence(sys.stdin.buffer.read(8193))
@@ -332,6 +370,8 @@ def main() -> int:
         code, result = assess(**args)
     except ValueError as exc:
         parser.error(str(exc))
+    if current:
+        attach_current_usage(result, prompted=args["usage_prompted"])
     print(json.dumps(result, ensure_ascii=True))
     return code
 

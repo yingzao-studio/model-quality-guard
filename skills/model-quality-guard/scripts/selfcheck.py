@@ -14,10 +14,16 @@ FILES = (
     "scripts/selfcheck.py", "scripts/test_probe.py", "scripts/test_route.py",
     "scripts/test_compare.py", "scripts/test_selfcheck.py",
     "scripts/recovery.py", "scripts/test_recovery.py",
+    "scripts/current_usage.py", "scripts/test_current_usage.py",
 )
 ALLOWED = set("argparse ast hashlib json os pathlib re shutil stat sys unittest "
               "compare probe route selfcheck recovery".split())
-SENSITIVE = set("eval exec compile __import__ system popen startfile spawn run connect "
+EXTRA_IMPORTS = {
+    "scripts/route.py": {"current_usage"},
+    "scripts/current_usage.py": {"queue", "subprocess", "threading", "time"},
+    "scripts/test_current_usage.py": {"io", "current_usage"},
+}
+SENSITIVE = set("eval exec compile __import__ system popen Popen terminate startfile spawn run connect "
                 "urlopen write_text write_bytes write unlink remove rename replace "
                 "rmdir mkdir chmod copy copyfile rmtree move".split())
 
@@ -35,7 +41,7 @@ def inspect_python(name, source):
         else:
             imports = []
         for module in imports:
-            if module not in ALLOWED:
+            if module not in ALLOWED and module not in EXTRA_IMPORTS.get(name, ()):
                 findings.append(f"{name}:{node.lineno} review import {module}")
         if isinstance(node, ast.Call):
             fn = node.func
@@ -43,6 +49,14 @@ def inspect_python(name, source):
             if (attr == "compile" and isinstance(fn, ast.Attribute) and
                     isinstance(fn.value, ast.Name) and fn.value.id == "re"):
                 continue
+            if name == "scripts/current_usage.py" and isinstance(fn, ast.Attribute):
+                if ast.unparse(fn) in ("proc.stdin.write", "proc.terminate"):
+                    continue
+                if (ast.unparse(fn) == "subprocess.Popen" and len(node.args) == 1 and
+                        ast.unparse(node.args[0]) == "[str(exe), 'app-server', '--listen', 'stdio://']" and
+                        {kw.arg for kw in node.keywords} ==
+                        {"env", "stdin", "stdout", "stderr", "creationflags"}):
+                    continue
             if attr in SENSITIVE or (attr == "open" and
                     (len(node.args) != 1 or node.keywords or
                      not isinstance(fn, ast.Attribute) or
@@ -142,7 +156,7 @@ def audit(root, *, candidate=False):
 def compare_release(old, new):
     version, hashes, tests, _, _ = old
     v2, h2, t2, flags, reviewed = new
-    changed = sorted(k for k in hashes if hashes[k] != h2[k])
+    changed = sorted(k for k in set(hashes) | set(h2) if hashes.get(k) != h2.get(k))
     findings = list(flags)
     if v2 <= version or not changed:
         findings.append("need a changed release with a higher version")

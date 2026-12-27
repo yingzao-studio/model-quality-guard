@@ -80,3 +80,13 @@ class ReviewTests(unittest.TestCase):
     def test_regex_compilation_is_not_code_execution(self):
         self.assertFalse(inspect_python("sample.py", "re.compile('ok')")[0])
         self.assertTrue(inspect_python("sample.py", "compile(source, name, 'exec')")[0])
+
+    def test_stdio_exception_is_local_to_scoped_reader(self):
+        for name, snippet in (
+                ("scripts/route.py", "import subprocess"),
+                ("scripts/test_current_usage.py", "subprocess.Popen(['other'])"),
+                ("scripts/current_usage.py", "subprocess.Popen(['other'])"),
+                ("scripts/current_usage.py", "proc.stdout.write(data)"),
+                ("scripts/route.py", "proc.stdin.write(data)"),
+                ("scripts/current_usage.py", "another.terminate()")):
+            self.assertTrue(inspect_python(name, snippet)[0])
