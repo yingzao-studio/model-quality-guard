@@ -7,6 +7,7 @@ import shutil
 import sys
 
 REACH = ("unknown", "ok", "failed", "forbidden")
+DAEMON_STATES = ("unknown", "running", "stopped", "unsupported", "unavailable")
 TOOLS = ("codex", "pwsh", "node", "git", "nvidia-smi", "rocm-smi", "xpu-smi")
 
 
@@ -52,9 +53,27 @@ def cli_advice(cli, minimum, stable, current_minimum, current_release):
             "compatibility": "unverified"}
 
 
+def runtime_relation(cli, daemon_status, daemon_cli, app_server):
+    """Compare observations only for a running daemon. Never infer which session it serves."""
+    if daemon_status not in DAEMON_STATES:
+        raise ValueError("unrecognized daemon status")
+    if daemon_status != "running" or cli is None:
+        return "unknown"
+    installed = version(cli, observed=True)
+    if daemon_cli is not None and version(daemon_cli, observed=True) != installed:
+        return "cli_source_conflict"
+    if app_server is None:
+        return "unknown"
+    running = version(app_server)
+    if running == installed:
+        return "same"
+    return "server_older" if running < installed else "server_newer"
+
+
 def plan(web="unknown", local="unknown", gpu="unknown", needs_gpu=False,
          offline=False, cli=None, minimum=None, stable=None,
-         minimum_verified=False, release_verified=False) -> dict:
+         minimum_verified=False, release_verified=False, daemon_status="unknown",
+         daemon_cli=None, app_server=None) -> dict:
     """Reachability applies only to the tested action, target and execution surface."""
     if not all(isinstance(v, bool) for v in (offline, needs_gpu, minimum_verified, release_verified)):
         raise ValueError("environment flags must be boolean")
@@ -66,11 +85,19 @@ def plan(web="unknown", local="unknown", gpu="unknown", needs_gpu=False,
             network = "verified_web_tool"
         elif local == "ok":
             network = "verified_local_target_only"
+    advice = cli_advice(cli, minimum, stable, minimum_verified and network != "offline",
+                        release_verified and network != "offline")
+    runtime = runtime_relation(cli, daemon_status, daemon_cli, app_server)
+    if runtime == "cli_source_conflict":
+        advice["cli_notice"] = "check_sources_and_channel"
+    elif runtime in ("server_older", "server_newer") and advice["cli_notice"] in (
+            "minimum_met_only", "review_optional_update"):
+        advice["cli_notice"] = "check_running_service"
     return {
         "network": network,
         "compute": "gpu_eligible" if needs_gpu and gpu == "workload_verified" else "cpu_or_manual",
-        **cli_advice(cli, minimum, stable, minimum_verified and network != "offline",
-                     release_verified and network != "offline"),
+        "runtime_relation": runtime,
+        **advice,
     }
 
 
@@ -83,6 +110,9 @@ def main() -> int:
                    default="unknown", help="observation for the current workload")
     p.add_argument("--needs-gpu", action="store_true")
     p.add_argument("--cli", help="observed CLI version")
+    p.add_argument("--daemon-status", choices=DAEMON_STATES, default="unknown")
+    p.add_argument("--daemon-cli", help="cliVersion reported by daemon version")
+    p.add_argument("--app-server", help="appServerVersion from the running daemon")
     p.add_argument("--minimum", help="minimum for this exact model, product and login method")
     p.add_argument("--minimum-verified", action="store_true", help="official requirement checked now")
     p.add_argument("--stable", help="version in the official stable release channel")

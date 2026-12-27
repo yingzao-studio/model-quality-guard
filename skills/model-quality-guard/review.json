@@ -1,5 +1,5 @@
 {
-  "version": "1.0.2",
+  "version": "1.1.0",
   "fixes": [
     {
       "change": "区分标准正则表达式和动态代码编译，减少静态检查误警。",
@@ -72,23 +72,59 @@
     {
       "change": "改回目标且同条报告匹配、没有其他冲突时保留事件并解除暂停。",
       "test": "RouteTests.test_return_to_target_requires_matching_report"
+    },
+    {
+      "change": "统一 Sol 的全名、大小写和空格写法，保持报告证据独立。",
+      "test": "RouteTests.test_sol_display_variants_are_the_same_id"
+    },
+    {
+      "change": "保留不同系列、快照与未知厂商 ID 的差异。",
+      "test": "RouteTests.test_normalization_is_narrow"
+    },
+    {
+      "change": "区分正在运行的服务与终端 CLI 版本。",
+      "test": "ProbeTests.test_running_daemon_may_lag_the_cli"
+    },
+    {
+      "change": "运行服务不可确认时不推断其版本。",
+      "test": "ProbeTests.test_unconfirmed_service_is_never_assumed"
+    },
+    {
+      "change": "发现不同命令来源时单独提示复核。",
+      "test": "ProbeTests.test_runtime_and_cli_channel_mismatch"
+    },
+    {
+      "change": "本地允许常规目录元数据和已有脚本的缓存。",
+      "test": "ReviewTests.test_local_metadata_and_python_cache"
+    },
+    {
+      "change": "拒绝伪装的元数据和未知模块缓存。",
+      "test": "ReviewTests.test_unknown_or_disguised_cache_files"
+    },
+    {
+      "change": "拒绝缓存路径中的链接和重解析点。",
+      "test": "ReviewTests.test_cache_links_and_reparse_points"
+    },
+    {
+      "change": "候选审核拒绝已编译字节码，使用干净的源码副本。",
+      "test": "ReviewTests.test_candidate_requires_clean_source"
     }
   ],
   "sha256": {
-    "agents/openai.yaml": "b0d03d163048bd658dbc5d4cbe59fa63f7d74582257ca16c4359ac4ca152bc7e",
-    "references/adapter.md": "038e6a94359a9e43329ad6a1f42c73a4e05bbc3b156ad06563866f1cf4d15c47",
-    "references/core.md": "c4c30fedd5d42707cd5e04f4503dcff96accc5a1366f7048dceca5c72bc9904b",
-    "references/review.md": "53a0bf6c911d6e991840eed2fe33104ea552fffbb3ddcbf0be1b5119aaec68e1",
+    "agents/openai.yaml": "6f5efc4b061a714fc14f35b31d982ff62a2e2aa87971ff8099becd3dfb75e27d",
+    "references/adapter.md": "6128e2bcad0db905582899fdce09b68ed7f189a17eb66adaae7bd46acffcf506",
+    "references/core.md": "590883d3e2040e2f42e77fec1f52937141a1160214290d433eca1cd12793e1f9",
+    "references/review.md": "fda777876389b6f76444d5484f5e6aa1ee7e6bac867edb52d0941cf4dcf39c24",
     "scripts/compare.py": "d1f5524505991f8007bb252710aa774b5f521306754dd9bf9dc90905e64ba5b1",
-    "scripts/probe.py": "1eb445a4574c76c271328e74ba3a213584807845acc0edf7f5d38754f40311bd",
+    "scripts/probe.py": "9f03d14c7e619c6d71b2753803454843458e863c730235e6e46870c855c4290b",
     "scripts/recovery.py": "f2c4098af55afac9feba5a9f93ae60ca22df7ef62bf8cfde102c25b336188800",
-    "scripts/route.py": "f7c8a7d12915423d88b7ea120cc55f281f42fc2ad58142b1532de431ee075e80",
-    "scripts/selfcheck.py": "f093e676cc4557e4b57626fc50f374009f1140d3eabc08d0981117f2a3545bbe",
+    "scripts/route.py": "44fd191146f48f0234945b26bd9404ee0935f968a0ba33d1d863834420db8cb3",
+    "scripts/selfcheck.py": "dfb37f83a7d86e25ecf3414cb6427540520b3df5a8ebbbab672bb0f0f3853c0d",
     "scripts/test_compare.py": "e9e572d9d8868bbf72cb1fc1286a7292f94291d72574d00b397642b20d20b3d1",
-    "scripts/test_probe.py": "91aa72fc1a70ac83e0b2eec17dcfaf300dfa7ea979515a7f6ed2f02af53597d5",
+    "scripts/test_probe.py": "8e743bcfb4e91840ebdc8137d214a41eefa3d54522c6ab72a68907155c9ce6bc",
     "scripts/test_recovery.py": "2410f52e25ecfd6f5f6faf61a0c6ff11338c7658900913c2f9cf3628ba2d6819",
-    "scripts/test_route.py": "9693f76efc9ae9edaac2b847e61e634da94f758fb32acccea6e1cffb288a0517",
-    "scripts/test_selfcheck.py": "00d0fbe9034dda459b1cb0d8f5ef7c20765121e67dd55703a00277d80b1dd0ee",
-    "SKILL.md": "cc0dda2f354b48963dd09236cde2429ba4e5b95450af9b1c12ffa3fea85987db"
+    "scripts/test_route.py": "28ebf8a8cf1a143befa7b5dd5ba03a79d44574b76e43616de1a8c9230bd38bba",
+    "scripts/test_selfcheck.py": "a4a1ad5a80734d8a40649dfca67b70b45d7613edc4b87efd4cb380145e73c81f",
+    "SKILL.md": "7608b0424075c9644eab0e1c156fb791aec457d20a5fa095cf686e3dc27c3465"
   }
 }

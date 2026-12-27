@@ -65,14 +65,35 @@ def regular(path):
     return info
 
 
-def read_tree(root):
+def is_local_artifact(path, folder, *, candidate=False):
+    """Check local metadata by name and type only. Never trust or load cached bytecode."""
+    mode = regular(path).st_mode
+    if path.name == ".DS_Store":
+        return stat.S_ISREG(mode)
+    if path.name != "__pycache__" or not stat.S_ISDIR(mode):
+        return False
+    for child in path.iterdir():
+        if not stat.S_ISREG(regular(child).st_mode):
+            return False
+        if child.name == ".DS_Store":
+            continue
+        match = re.fullmatch(r"([A-Za-z_]\w*)\.[A-Za-z0-9_-]+(?:\.opt-[0-9]+)?\.pyc", child.name)
+        if not match or f"{folder}/{match[1]}.py" not in FILES:
+            return False
+        if candidate:
+            raise ValueError("review a clean source copy without cached bytecode")
+    return True
+
+
+def read_tree(root, *, candidate=False):
     regular(root)
     allowed = set(FILES) | {"review.json", "agents", "scripts", "references"}
     for folder in ("", "agents", "scripts", "references"):
         base = root / folder
         regular(base)
         for path in base.iterdir():
-            regular(path)
+            if is_local_artifact(path, folder, candidate=candidate):
+                continue
             if path.relative_to(root).as_posix() not in allowed:
                 raise ValueError(f"unexpected entry: {path.name}")
     files = {}
@@ -85,8 +106,8 @@ def read_tree(root):
     return files
 
 
-def audit(root):
-    files = read_tree(root)
+def audit(root, *, candidate=False):
+    files = read_tree(root, candidate=candidate)
     review = json.loads(files.pop("review.json").decode("utf-8"))
     if not isinstance(review, dict) or set(review) != {"version", "fixes", "sha256"}:
         raise ValueError("invalid review record")
@@ -141,7 +162,7 @@ def main() -> int:
         version, hashes, tests, findings, _ = current
         changed = []
         if opts.candidate and not findings:
-            proposed = audit(opts.candidate)
+            proposed = audit(opts.candidate, candidate=True)
             version, hashes, tests, _, _ = proposed
             changed, findings = compare_release(current, proposed)
         print(json.dumps({"ok": not findings, "scope": "static_checks_only",

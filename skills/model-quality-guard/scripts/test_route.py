@@ -5,6 +5,21 @@ from route import assess
 
 
 class RouteTests(unittest.TestCase):
+    def test_sol_display_variants_are_the_same_id(self):
+        for model in ("GPT-6.2-Sol", "6.2 Sol", " GPT‑6.2 Sol ", "gpt 6.2  SOL"):
+            with self.subTest(model=model):
+                result = assess("gpt-6.2-sol", configured=model, selected=model, reported=model,
+                                source="message", same_request=True)
+                self.assertReport(result, 0, "match")
+                self.assertEqual(result[1]["selected"], "gpt-6.2-sol")
+
+    def test_normalization_is_narrow(self):
+        for model in ("6.2 Astra", "gpt-6.2-sol-mini", "gpt-6.2-sol-2099-12-01", "6.2"):
+            with self.subTest(model=model):
+                self.assertReport(self.reported(model, target="6.2 Sol"), 4, "different_id")
+        self.assertReport(self.reported("vendor/X", target="vendor/x"), 4, "different_id")
+        self.assertReport(assess("6.2 Sol", selected="GPT-6.2-Sol"), 3, "unknown")
+
     def assertReport(self, result, code, relation):
         self.assertEqual(result[0], code)
         self.assertEqual(result[1]["report_relation"], relation)

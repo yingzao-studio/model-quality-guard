@@ -3,22 +3,25 @@ import argparse
 import json
 import re
 
-ASTRA = re.compile(r"(?:gpt[ \u2010\u2011-])?([0-9]{1,4})\.([0-9]{1,4})[ \u2010\u2011-]astra", re.I | re.ASCII)
+DISPLAY = re.compile(
+    r"(?:gpt(?: +|[\u2010\u2011-]))?([0-9]{1,4})\.([0-9]{1,4})(?: +|[\u2010\u2011-])(astra|sol|terra)",
+    re.I | re.ASCII,
+)
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,159}")
 MOVING = {"auto", "automatic", "default", "latest", "unknown", "none", "null"}
 SOURCES = ("response", "message", "untrusted")
 
 
 def label(value: str) -> str:
-    """Normalize explicit Astra display names only. Keep other IDs opaque."""
+    """Normalize supported GPT display names. Keep other IDs opaque and case-sensitive."""
     if not isinstance(value, str):
         raise ValueError("expected a model label")
     value = value.strip()
-    match = ASTRA.fullmatch(value)
+    match = DISPLAY.fullmatch(value)
     if match:
-        return f"gpt-{match[1]}.{match[2]}-astra"
+        return f"gpt-{match[1]}.{match[2]}-{match[3].lower()}"
     if not ID.fullmatch(value):
-        raise ValueError("use an exact ID or an explicit Astra label")
+        raise ValueError("use an exact ID or a full Astra, Sol or Terra display label")
     return value
 
 
@@ -27,9 +30,10 @@ def relation(target: str, other: str | None) -> str:
         return "unknown"
     if other == target:
         return "match"
-    goal, seen = ASTRA.fullmatch(target), ASTRA.fullmatch(other)
-    if goal and seen:
-        a, b = tuple(map(int, goal.groups())), tuple(map(int, seen.groups()))
+    goal, seen = DISPLAY.fullmatch(target), DISPLAY.fullmatch(other)
+    if goal and seen and goal[3] == seen[3] == "astra":
+        a = (int(goal[1]), int(goal[2]))
+        b = (int(seen[1]), int(seen[2]))
         if a != b:
             return "older_astra" if b < a else "newer_astra"
     return "different_id"
